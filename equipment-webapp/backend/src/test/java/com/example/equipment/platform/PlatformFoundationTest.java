@@ -314,6 +314,7 @@ class PlatformFoundationTest {
         assertForeignKey(migration, "knowledge_case", "source_document_id", "knowledge_document");
         assertForeignKey(migration, "knowledge_case", "source_anomaly_id", "anomaly_event");
         assertForeignKey(migration, "knowledge_case", "source_draft_id", "business_draft");
+        assertForeignKey(migration, "knowledge_case", "equipment_id", "equipment");
     }
 
     private void assertForeignKey(Map<String, String> statements, String table, String column,
@@ -331,6 +332,7 @@ class PlatformFoundationTest {
                 default -> throw new IllegalArgumentException("未知文档关联：" + column);
             };
             case "knowledge_case" -> switch (column) {
+                case "equipment_id" -> "fk_knowledge_case_equipment";
                 case "source_document_id" -> "fk_knowledge_case_document";
                 case "source_anomaly_id" -> "fk_knowledge_case_anomaly";
                 case "source_draft_id" -> "fk_knowledge_case_draft";

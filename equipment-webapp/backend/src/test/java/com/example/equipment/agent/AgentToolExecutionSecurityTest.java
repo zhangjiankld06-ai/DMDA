@@ -17,7 +17,14 @@ import com.example.equipment.service.StatsService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -123,7 +130,7 @@ class AgentToolExecutionSecurityTest {
         assertEquals("SUCCESS", confirmed.get("status"));
         verify(ledgerService).promote(1L);
         verify(llm, never()).chat(anyList(), anyList());
-        assertEquals("CONSUMED", actions.get(actionId).getStatus());
+        assertEquals("SUCCEEDED", actions.get(actionId).getStatus());
         assertNotNull(actions.get(actionId).getConsumedAt());
         assertTrue(auditResults().containsAll(List.of("PENDING_CONFIRMATION", "CONFIRMED", "SUCCESS")));
 
@@ -302,7 +309,28 @@ class AgentToolExecutionSecurityTest {
         verify(auditService).auditFailure(eq("agent"), eq("promote_batch.execute"),
                 eq("pending_action"), eq(actionId), any(), any(), contains("database unavailable"));
         assertFalse(auditResults().contains("SUCCESS"));
-        assertEquals("CONSUMED", actions.get(actionId).getStatus());
+        assertEquals("FAILED", actions.get(actionId).getStatus());
+    }
+
+    @Test
+    void businessFailureUsesSeparateClaimAndCompletionTransactions() throws Exception {
+        RecordingTransactionManager transactions = new RecordingTransactionManager();
+        AgentService service = service(expert(), transactions);
+        String actionId = createPromotion(service);
+        transactions.clear();
+        when(ledgerService.promote(1L)).thenAnswer(invocation -> {
+            assertEquals(0, transactions.active, "业务执行不能处于 pending action 外层事务中");
+            throw new IllegalStateException("business transaction failed");
+        });
+
+        Map<String, Object> response = service.confirmPendingAction("s1", actionId);
+
+        assertEquals("FAILURE", response.get("status"));
+        assertEquals("FAILED", actions.get(actionId).getStatus());
+        assertEquals(List.of("begin:3", "commit", "begin:3", "commit"), transactions.events);
+        assertEquals(0, transactions.active);
+        assertThrows(ResponseStatusException.class, () -> service.confirmPendingAction("s1", actionId));
+        verify(ledgerService).promote(1L);
     }
 
     @Test
@@ -372,10 +400,20 @@ class AgentToolExecutionSecurityTest {
 
     private AgentService service(PlatformUser user) {
         return service(new ConfiguredIdentityProvider(user.userId(), user.displayName(), user.roles(),
-                user.equipmentIds()));
+                user.equipmentIds()), null);
+    }
+
+    private AgentService service(PlatformUser user, RecordingTransactionManager transactions) {
+        return service(new ConfiguredIdentityProvider(user.userId(), user.displayName(), user.roles(),
+                user.equipmentIds()), transactions);
     }
 
     private AgentService service(PlatformIdentityProvider identityProvider) {
+        return service(identityProvider, null);
+    }
+
+    private AgentService service(PlatformIdentityProvider identityProvider,
+                                 RecordingTransactionManager transactions) {
         when(sessionRepo.findBySessionId(anyString())).thenAnswer(inv ->
                 Optional.ofNullable(sessions.get(inv.getArgument(0))));
         when(sessionRepo.findBySessionIdForUpdate(anyString())).thenAnswer(inv ->
@@ -400,11 +438,18 @@ class AgentToolExecutionSecurityTest {
                     .sorted((a, b) -> a.getCreatedAt().compareTo(b.getCreatedAt()))
                     .toList();
         });
-        AgentTemplateProposalService proposals = new AgentTemplateProposalService(sessionRepo, maintenance);
         PlatformAccessService accessService = new PlatformAccessService(identityProvider);
+        AgentTemplateProposalService proposals = new AgentTemplateProposalService(
+                sessionRepo, maintenance, accessService);
         AgentToolExecutionGuard guard = new AgentToolExecutionGuard(accessService);
         AgentPendingActionService pendingActions = new AgentPendingActionService(
                 pendingRepo, mapper, accessService, auditService);
+        if (transactions != null) {
+            ProxyFactory proxyFactory = new ProxyFactory(pendingActions);
+            proxyFactory.addAdvice(new TransactionInterceptor(
+                    transactions, new AnnotationTransactionAttributeSource()));
+            pendingActions = (AgentPendingActionService) proxyFactory.getProxy();
+        }
         AgentService service = new AgentService(llm, ledgerService, mock(EquipmentService.class),
                 mock(StatsService.class), mock(EquipmentRepository.class), sessionRepo,
                 mock(AgentMessageRepository.class), packageService, proposals, guard, pendingActions, auditService);
@@ -471,5 +516,33 @@ class AgentToolExecutionSecurityTest {
 
     private Map<String, Object> preview() {
         return Map.of("changeCount", 1, "changes", List.of(Map.of("type", "field")));
+    }
+
+    private static class RecordingTransactionManager implements PlatformTransactionManager {
+        private final List<String> events = new ArrayList<>();
+        private int active;
+
+        @Override
+        public TransactionStatus getTransaction(TransactionDefinition definition) {
+            events.add("begin:" + definition.getPropagationBehavior());
+            active++;
+            return new SimpleTransactionStatus();
+        }
+
+        @Override
+        public void commit(TransactionStatus status) {
+            events.add("commit");
+            active--;
+        }
+
+        @Override
+        public void rollback(TransactionStatus status) {
+            events.add("rollback");
+            active--;
+        }
+
+        private void clear() {
+            events.clear();
+        }
     }
 }

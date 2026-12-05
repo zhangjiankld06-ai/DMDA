@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -71,16 +72,43 @@ public class AgentPendingActionService {
         return action;
     }
 
-    @Transactional
-    public AgentPendingAction consume(String sessionId, String actionId, String userId) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public AgentPendingAction claim(String sessionId, String actionId, String userId) {
         AgentPendingAction action = lockedAndOwned(sessionId, actionId, userId);
         requirePending(action);
         requireNotExpired(action);
         requireIntactParameters(action);
-        accessService.requirePermission(AgentToolPolicy.of(action.getToolName()).permission());
-        action.setStatus("CONSUMED");
+        AgentToolSpec spec = AgentToolPolicy.of(action.getToolName());
+        if ("SERVER_PROPOSAL".equals(spec.confirmationPolicy())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "模板方案必须使用模板确认入口");
+        }
+        accessService.requirePermission(spec.permission());
+        action.setStatus("EXECUTING");
         action.setConsumedAt(LocalDateTime.now());
         repository.save(action);
+        return action;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void completeSuccess(String actionId) {
+        AgentPendingAction action = requireExecuting(actionId);
+        action.setStatus("SUCCEEDED");
+        repository.save(action);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void completeFailure(String actionId) {
+        AgentPendingAction action = requireExecuting(actionId);
+        action.setStatus("FAILED");
+        repository.save(action);
+    }
+
+    private AgentPendingAction requireExecuting(String actionId) {
+        AgentPendingAction action = repository.findByIdForUpdate(actionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "待确认操作不存在"));
+        if (!"EXECUTING".equals(action.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "操作不在执行中，不能重复完成");
+        }
         return action;
     }
 

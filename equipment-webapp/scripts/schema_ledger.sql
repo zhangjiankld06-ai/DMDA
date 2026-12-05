@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS agent_session (
   current_template_code VARCHAR(64) COMMENT '当前模板上下文',
   pending_proposal_id VARCHAR(36) COMMENT '待确认模板方案ID',
   pending_proposal_json TEXT COMMENT '待确认模板方案与原始操作',
+  pending_proposal_owner_id VARCHAR(64) COMMENT '待确认模板方案所有者用户ID',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='智能体会话';
@@ -140,7 +141,7 @@ CREATE TABLE IF NOT EXISTS agent_pending_action (
   args_json TEXT NOT NULL COMMENT '规范化工具参数JSON',
   args_hash CHAR(64) NOT NULL COMMENT '参数JSON的SHA-256',
   summary VARCHAR(500) NOT NULL COMMENT '人类可读操作摘要',
-  status VARCHAR(32) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/CONSUMED/CANCELLED/EXPIRED',
+  status VARCHAR(32) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/EXECUTING/SUCCEEDED/FAILED/CANCELLED/EXPIRED',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   expires_at DATETIME NOT NULL,
   consumed_at DATETIME,
@@ -320,6 +321,7 @@ CREATE TABLE IF NOT EXISTS knowledge_case (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_knowledge_case_equipment (equipment_id, review_status),
   KEY idx_knowledge_case_document (source_document_id),
+  CONSTRAINT fk_knowledge_case_equipment FOREIGN KEY (equipment_id) REFERENCES equipment (id),
   CONSTRAINT fk_knowledge_case_document FOREIGN KEY (source_document_id) REFERENCES knowledge_document (id),
   CONSTRAINT fk_knowledge_case_anomaly FOREIGN KEY (source_anomaly_id) REFERENCES anomaly_event (id),
   CONSTRAINT fk_knowledge_case_draft FOREIGN KEY (source_draft_id) REFERENCES business_draft (id)

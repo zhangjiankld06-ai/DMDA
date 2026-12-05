@@ -33,6 +33,9 @@ public class AgentSession {
     @Column(name = "pending_proposal_json", columnDefinition = "TEXT")
     private String pendingProposalJson;
 
+    @Column(name = "pending_proposal_owner_id", length = 64)
+    private String pendingProposalOwnerId;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 

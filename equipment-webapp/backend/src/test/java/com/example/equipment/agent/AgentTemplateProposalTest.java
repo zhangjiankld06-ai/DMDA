@@ -9,10 +9,13 @@ import com.example.equipment.packageimport.service.PackageService;
 import com.example.equipment.platform.access.PlatformAccessService;
 import com.example.equipment.platform.audit.PlatformAuditService;
 import com.example.equipment.platform.identity.ConfiguredIdentityProvider;
+import com.example.equipment.platform.identity.PlatformIdentityProvider;
+import com.example.equipment.platform.identity.PlatformUser;
 import com.example.equipment.repository.EquipmentRepository;
 import com.example.equipment.service.EquipmentService;
 import com.example.equipment.service.StatsService;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -188,6 +192,126 @@ class AgentTemplateProposalTest {
         verify(maintenance, never()).apply(anyString(), anyList(), anyString());
     }
 
+    @Test
+    void crossUserCannotConfirmProposalThroughController() {
+        AtomicReference<PlatformUser> current = new AtomicReference<>(expert("expert-01"));
+        AgentService service = service(current::get);
+        when(maintenance.preview(eq("T-1"), anyList())).thenReturn(preview("T-1"));
+        Map<String, Object> proposal = proposeBound(service, "s1", "T-1", patch(11L));
+        current.set(expert("expert-02"));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> new AgentController(service).confirmProposal(Map.of(
+                        "sessionId", "s1", "proposalId", proposal.get("proposalId"))));
+
+        assertEquals(403, error.getStatusCode().value());
+        assertNotNull(sessions.get("s1").getPendingProposalJson());
+        verify(maintenance, never()).apply(anyString(), anyList(), anyString());
+    }
+
+    @Test
+    void crossUserCannotCancelProposalThroughController() {
+        AtomicReference<PlatformUser> current = new AtomicReference<>(expert("expert-01"));
+        AgentService service = service(current::get);
+        when(maintenance.preview(eq("T-1"), anyList())).thenReturn(preview("T-1"));
+        Map<String, Object> proposal = proposeBound(service, "s1", "T-1", patch(11L));
+        current.set(expert("expert-02"));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> new AgentController(service).cancelProposal(Map.of(
+                        "sessionId", "s1", "proposalId", proposal.get("proposalId"))));
+
+        assertEquals(403, error.getStatusCode().value());
+        assertNotNull(sessions.get("s1").getPendingProposalJson());
+    }
+
+    @Test
+    void crossUserCannotInvalidateProposalThroughContextEndpoints() {
+        AtomicReference<PlatformUser> current = new AtomicReference<>(expert("expert-01"));
+        AgentService service = service(current::get);
+        when(maintenance.preview(eq("T-1"), anyList())).thenReturn(preview("T-1"));
+        proposeBound(service, "s1", "T-1", patch(11L));
+        current.set(expert("expert-02"));
+        AgentController controller = new AgentController(service);
+
+        assertThrows(ResponseStatusException.class, () -> controller.bindTemplate(Map.of(
+                "sessionId", "s1", "templateCode", "T-2")));
+        assertThrows(ResponseStatusException.class, () -> controller.bindTemplate(Map.of(
+                "sessionId", "s1")));
+
+        assertEquals("T-1", sessions.get("s1").getCurrentTemplateCode());
+        assertNotNull(sessions.get("s1").getPendingProposalJson());
+    }
+
+    @Test
+    void crossUserCannotInvalidateProposalThroughNewSession() {
+        AtomicReference<PlatformUser> current = new AtomicReference<>(expert("expert-01"));
+        AgentService service = service(current::get);
+        when(maintenance.preview(eq("T-1"), anyList())).thenReturn(preview("T-1"));
+        proposeBound(service, "s1", "T-1", patch(11L));
+        current.set(expert("expert-02"));
+
+        assertThrows(ResponseStatusException.class, () -> new AgentController(service).newSession(
+                Map.of("previousSessionId", "s1")));
+
+        assertNotNull(sessions.get("s1").getPendingProposalJson());
+    }
+
+    @Test
+    void anonymousCannotConfirmCancelOrInvalidateProposal() {
+        AtomicReference<PlatformUser> current = new AtomicReference<>(expert("expert-01"));
+        AgentService service = service(current::get);
+        when(maintenance.preview(eq("T-1"), anyList())).thenReturn(preview("T-1"));
+        Map<String, Object> proposal = proposeBound(service, "s1", "T-1", patch(11L));
+        current.set(null);
+        AgentController controller = new AgentController(service);
+
+        assertThrows(ResponseStatusException.class, () -> controller.confirmProposal(Map.of(
+                "sessionId", "s1", "proposalId", proposal.get("proposalId"))));
+        assertThrows(ResponseStatusException.class, () -> controller.cancelProposal(Map.of(
+                "sessionId", "s1", "proposalId", proposal.get("proposalId"))));
+        assertThrows(ResponseStatusException.class, () -> controller.bindTemplate(Map.of(
+                "sessionId", "s1", "templateCode", "T-2")));
+        assertThrows(ResponseStatusException.class, () -> controller.newSession(Map.of(
+                "previousSessionId", "s1")));
+
+        assertNotNull(sessions.get("s1").getPendingProposalJson());
+        verify(maintenance, never()).apply(anyString(), anyList(), anyString());
+    }
+
+    @Test
+    void missingProposalOwnerCannotConfirmCancelOrInvalidate() {
+        AgentService service = service();
+        when(maintenance.preview(eq("T-1"), anyList())).thenReturn(preview("T-1"));
+        Map<String, Object> proposal = proposeBound(service, "s1", "T-1", patch(11L));
+        sessions.get("s1").setPendingProposalOwnerId(null);
+        AgentController controller = new AgentController(service);
+
+        assertThrows(ResponseStatusException.class, () -> controller.confirmProposal(Map.of(
+                "sessionId", "s1", "proposalId", proposal.get("proposalId"))));
+        assertThrows(ResponseStatusException.class, () -> controller.cancelProposal(Map.of(
+                "sessionId", "s1", "proposalId", proposal.get("proposalId"))));
+        assertThrows(ResponseStatusException.class, () -> controller.bindTemplate(Map.of(
+                "sessionId", "s1", "templateCode", "T-2")));
+
+        assertNotNull(sessions.get("s1").getPendingProposalJson());
+        verify(maintenance, never()).apply(anyString(), anyList(), anyString());
+    }
+
+    @Test
+    void bindingWithoutPendingProposalRemainsAvailable() {
+        AgentService service = service();
+
+        new AgentController(service).bindTemplate(Map.of("sessionId", "new-session", "templateCode", "T-1"));
+
+        assertEquals("T-1", sessions.get("new-session").getCurrentTemplateCode());
+        assertNull(sessions.get("new-session").getPendingProposalId());
+    }
+
+    private PlatformUser expert(String userId) {
+        return new PlatformUser(userId, "设备专家", Set.of("EXPERT"));
+    }
+
     private Map<String, Object> proposeBound(AgentService service, String sessionId,
                                              String code, List<Map<String, Object>> patch) {
         service.bindTemplate(sessionId, code);
@@ -195,6 +319,10 @@ class AgentTemplateProposalTest {
     }
 
     private AgentService service() {
+        return service(new ConfiguredIdentityProvider("expert-01", "设备专家", Set.of("EXPERT")));
+    }
+
+    private AgentService service(PlatformIdentityProvider identityProvider) {
         when(sessionRepo.findBySessionId(anyString())).thenAnswer(inv ->
                 Optional.ofNullable(sessions.get(inv.getArgument(0))));
         when(sessionRepo.findBySessionIdForUpdate(anyString())).thenAnswer(inv ->
@@ -204,12 +332,13 @@ class AgentTemplateProposalTest {
             sessions.put(session.getSessionId(), session);
             return session;
         });
-        AgentTemplateProposalService proposals = new AgentTemplateProposalService(sessionRepo, maintenance);
+        PlatformAccessService accessService = new PlatformAccessService(identityProvider);
+        AgentTemplateProposalService proposals = new AgentTemplateProposalService(
+                sessionRepo, maintenance, accessService);
         return new AgentService(llm, mock(LedgerService.class), mock(EquipmentService.class),
                 mock(StatsService.class), mock(EquipmentRepository.class), sessionRepo,
                 mock(AgentMessageRepository.class), mock(PackageService.class), proposals,
-                new AgentToolExecutionGuard(new PlatformAccessService(new ConfiguredIdentityProvider(
-                        "expert-01", "设备专家", Set.of("EXPERT")))),
+                new AgentToolExecutionGuard(accessService),
                 mock(AgentPendingActionService.class), mock(PlatformAuditService.class));
     }
 

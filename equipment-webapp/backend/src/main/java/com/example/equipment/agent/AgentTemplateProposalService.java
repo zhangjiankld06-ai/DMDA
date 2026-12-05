@@ -3,10 +3,14 @@ package com.example.equipment.agent;
 import com.example.equipment.ledger.entity.AgentSession;
 import com.example.equipment.ledger.repository.AgentSessionRepository;
 import com.example.equipment.ledger.service.TemplateMaintenanceService;
+import com.example.equipment.platform.access.PlatformAccessService;
+import com.example.equipment.platform.identity.PlatformUser;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -18,18 +22,21 @@ public class AgentTemplateProposalService {
 
     private final AgentSessionRepository sessionRepo;
     private final TemplateMaintenanceService templateMaintenanceService;
+    private final PlatformAccessService accessService;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Transactional
     public void bindTemplate(String sessionId, String templateCode) {
+        PlatformUser user = accessService.requireAuthenticated();
         AgentSession session = getOrCreateSession(sessionId);
         if (templateCode == null || templateCode.isBlank()) {
+            requireProposalOwnerIfPresent(session, user.userId());
             clearPendingProposal(session);
             session.setCurrentTemplateCode(null);
         } else {
             String code = templateCode.trim();
-            if (session.getCurrentTemplateCode() != null
-                    && !session.getCurrentTemplateCode().equals(code)) {
+            if (!code.equals(session.getCurrentTemplateCode())) {
+                requireProposalOwnerIfPresent(session, user.userId());
                 clearPendingProposal(session);
             }
             session.setCurrentTemplateCode(code);
@@ -51,7 +58,9 @@ public class AgentTemplateProposalService {
     @Transactional
     public Map<String, Object> proposeTemplatePatch(
             String sessionId, String templateCode, List<Map<String, Object>> changes) {
+        PlatformUser user = accessService.requireAuthenticated();
         AgentSession session = getOrCreateSession(sessionId);
+        requireProposalOwnerIfPresent(session, user.userId());
         if (session.getCurrentTemplateCode() == null) {
             throw new IllegalStateException("请先在数据池选择当前模板，再生成修改方案");
         }
@@ -72,6 +81,7 @@ public class AgentTemplateProposalService {
         stored.put("patch", changes);
         session.setPendingProposalId(proposalId);
         session.setPendingProposalJson(toJson(stored));
+        session.setPendingProposalOwnerId(user.userId());
         session.setUpdatedAt(LocalDateTime.now());
         sessionRepo.save(session);
         return proposal;
@@ -80,8 +90,9 @@ public class AgentTemplateProposalService {
     /** 确认使用服务端暂存 patch；模板写入和方案核销在同一个数据库事务中完成。 */
     @Transactional
     public Map<String, Object> confirmTemplateProposal(String sessionId, String proposalId) {
+        PlatformUser user = accessService.requireAuthenticated();
         AgentSession session = getOrCreateSession(sessionId);
-        Map<String, Object> stored = pendingProposalWrapper(session);
+        Map<String, Object> stored = pendingProposalWrapper(session, user.userId());
         Map<String, Object> proposal = asMap(stored.get("proposal"));
         if (proposalId == null || !proposalId.equals(session.getPendingProposalId())
                 || !proposalId.equals(str(proposal.get("proposalId")))) {
@@ -106,11 +117,10 @@ public class AgentTemplateProposalService {
 
     @Transactional
     public Map<String, Object> cancelTemplateProposal(String sessionId, String proposalId) {
+        PlatformUser user = accessService.requireAuthenticated();
         AgentSession session = getOrCreateSession(sessionId);
-        if (session.getPendingProposalId() == null) {
-            throw new IllegalStateException("当前没有待确认的模板修改方案");
-        }
-        if (proposalId != null && !proposalId.equals(session.getPendingProposalId())) {
+        pendingProposalWrapper(session, user.userId());
+        if (proposalId == null || !proposalId.equals(session.getPendingProposalId())) {
             throw new IllegalStateException("待确认方案已失效");
         }
         String cancelledId = session.getPendingProposalId();
@@ -122,8 +132,10 @@ public class AgentTemplateProposalService {
 
     @Transactional
     public String newSession(String previousSessionId) {
+        PlatformUser user = accessService.requireAuthenticated();
         if (previousSessionId != null && !previousSessionId.isBlank()) {
             AgentSession previous = getOrCreateSession(previousSessionId);
+            requireProposalOwnerIfPresent(previous, user.userId());
             clearPendingProposal(previous);
             previous.setUpdatedAt(LocalDateTime.now());
             sessionRepo.save(previous);
@@ -141,18 +153,30 @@ public class AgentTemplateProposalService {
         });
     }
 
-    private Map<String, Object> pendingProposalWrapper(AgentSession session) {
+    private Map<String, Object> pendingProposalWrapper(AgentSession session, String userId) {
         if (session.getPendingProposalJson() == null || session.getPendingProposalJson().isBlank()) {
             throw new IllegalStateException("当前没有待确认的模板修改方案");
         }
+        requireProposalOwnerIfPresent(session, userId);
         Map<String, Object> stored = parseArgs(session.getPendingProposalJson());
         if (stored.isEmpty()) throw new IllegalStateException("待确认方案无法读取，请重新生成");
         return stored;
     }
 
+    private void requireProposalOwnerIfPresent(AgentSession session, String userId) {
+        boolean hasPending = session.getPendingProposalId() != null
+                || (session.getPendingProposalJson() != null && !session.getPendingProposalJson().isBlank());
+        if (!hasPending) return;
+        String ownerId = session.getPendingProposalOwnerId();
+        if (ownerId == null || ownerId.isBlank() || !ownerId.equals(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "模板方案不属于当前用户或缺少所有者");
+        }
+    }
+
     private void clearPendingProposal(AgentSession session) {
         session.setPendingProposalId(null);
         session.setPendingProposalJson(null);
+        session.setPendingProposalOwnerId(null);
     }
 
     @SuppressWarnings("unchecked")

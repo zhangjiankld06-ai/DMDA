@@ -14,7 +14,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -476,39 +475,47 @@ public class AgentService {
         }
     }
 
-    @Transactional(noRollbackFor = ResponseStatusException.class)
     public Map<String, Object> confirmPendingAction(String sessionId, String actionId) {
-        AgentPendingAction action = null;
-        String auditAction = "pending_action.confirm";
+        AgentPendingAction action;
         try {
             PlatformUser user = executionGuard.requireAuthenticated();
-            action = pendingActionService.consume(sessionId, actionId, user.userId());
-            auditAction = action.getToolName() + ".execute";
-            AgentToolSpec spec = executionGuard.authorize(action.getToolName());
-            if ("SERVER_PROPOSAL".equals(spec.confirmationPolicy())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "模板方案必须使用模板确认入口");
-            }
-            Map<String, Object> args = pendingActionService.readArgs(action);
-            auditService.audit("agent", action.getToolName() + ".confirm", "pending_action", actionId,
-                    Map.of("status", "PENDING"), Map.of("status", "CONSUMED"), "CONFIRMED", null);
-            ToolDef def = tools().get(action.getToolName());
-            if (def == null) throw new IllegalStateException("待确认工具已不可用：" + action.getToolName());
-            String result = def.fn().apply(args);
-            boolean failed = isToolFailure(result);
-            if (failed) {
-                auditService.auditFailure("agent", action.getToolName() + ".execute", "pending_action",
-                        actionId, null, Map.of("result", result), result);
-            } else {
-                auditService.audit("agent", action.getToolName() + ".execute", "pending_action", actionId,
-                        null, Map.of("result", result), "SUCCESS", null);
-            }
-            return Map.of("actionId", actionId, "tool", action.getToolName(),
-                    "status", failed ? "FAILURE" : "SUCCESS", "result", result);
+            action = pendingActionService.claim(sessionId, actionId, user.userId());
         } catch (Exception e) {
-            auditService.auditFailure("agent", auditAction, "pending_action", actionId,
+            auditService.auditFailure("agent", "pending_action.confirm", "pending_action", actionId,
                     null, null, e.getMessage());
             throw e;
         }
+
+        String result;
+        try {
+            Map<String, Object> args = pendingActionService.readArgs(action);
+            auditService.audit("agent", action.getToolName() + ".confirm", "pending_action", actionId,
+                    Map.of("status", "PENDING"), Map.of("status", "EXECUTING"), "CONFIRMED", null);
+            ToolDef def = tools().get(action.getToolName());
+            if (def == null) throw new IllegalStateException("待确认工具已不可用：" + action.getToolName());
+            result = def.fn().apply(args);
+        } catch (Exception e) {
+            pendingActionService.completeFailure(actionId);
+            String failure = "工具执行失败：" + e.getMessage();
+            auditService.auditFailure("agent", action.getToolName() + ".execute", "pending_action",
+                    actionId, null, null, failure);
+            return Map.of("actionId", actionId, "tool", action.getToolName(),
+                    "status", "FAILURE", "result", failure);
+        }
+
+        if (isToolFailure(result)) {
+            String failure = result == null ? "工具执行失败：空结果" : result;
+            pendingActionService.completeFailure(actionId);
+            auditService.auditFailure("agent", action.getToolName() + ".execute", "pending_action",
+                    actionId, null, Map.of("result", failure), failure);
+            return Map.of("actionId", actionId, "tool", action.getToolName(),
+                    "status", "FAILURE", "result", failure);
+        }
+        pendingActionService.completeSuccess(actionId);
+        auditService.audit("agent", action.getToolName() + ".execute", "pending_action", actionId,
+                null, Map.of("result", result), "SUCCESS", null);
+        return Map.of("actionId", actionId, "tool", action.getToolName(),
+                "status", "SUCCESS", "result", result);
     }
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
