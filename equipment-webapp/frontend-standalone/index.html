@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>大庆炼化 · 设备主数据查询系统</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Microsoft YaHei", -apple-system, sans-serif; background: #f5f7fa; color: #333; }
+
+  /* 页头 */
+  .page-header { background: linear-gradient(135deg, #1677ff, #0958d9); color: #fff; padding: 18px 32px; }
+  .page-header h1 { font-size: 20px; font-weight: 600; }
+  .page-header p { font-size: 13px; opacity: .85; margin-top: 4px; }
+
+  .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+
+  /* 统计卡片 */
+  .stat-row { display: flex; gap: 16px; margin-bottom: 16px; }
+  .stat-card { flex: 1; background: #fff; border-radius: 8px; padding: 16px 24px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.06); text-align: center; }
+  .stat-value { font-size: 28px; font-weight: 700; color: #1677ff; }
+  .stat-label { font-size: 13px; color: #999; margin-top: 4px; }
+
+  /* 面板与筛选 */
+  .panel { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.06); padding: 16px 20px; }
+  .filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+  .filters input, .filters select { height: 34px; border: 1px solid #d9d9d9; border-radius: 4px;
+    padding: 0 10px; font-size: 14px; outline: none; font-family: inherit; }
+  .filters input { width: 240px; }
+  .filters input:focus, .filters select:focus { border-color: #1677ff; }
+  .btn { height: 34px; padding: 0 18px; border: none; border-radius: 4px; font-size: 14px;
+    cursor: pointer; font-family: inherit; }
+  .btn-primary { background: #1677ff; color: #fff; }
+  .btn-primary:hover { background: #4096ff; }
+  .btn-plain { background: #fff; border: 1px solid #d9d9d9; color: #333; }
+  .btn-plain:hover { border-color: #1677ff; color: #1677ff; }
+
+  /* 表格：深蓝表头白字 / 斑马纹 / 细边框 / 单元格居中 */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th { background: #1677ff; color: #fff; font-weight: 600; padding: 10px 8px;
+    text-align: center; vertical-align: middle; border: 1px solid #1668dc; white-space: nowrap; }
+  tbody td { padding: 8px; text-align: center; vertical-align: middle; border: 1px solid #e8e8e8; }
+  tbody tr:nth-child(even) { background: #f0f7ff; }
+  tbody tr:hover { background: #e6f4ff; }
+  .cell-left { text-align: left; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 3px; font-size: 12px; }
+  .tag-A { background: #fff1f0; color: #cf1322; border: 1px solid #ffa39e; }
+  .tag-B { background: #fff7e6; color: #d46b08; border: 1px solid #ffd591; }
+  .tag-C { background: #e6f4ff; color: #0958d9; border: 1px solid #91caff; }
+  .tag-D { background: #fafafa; color: #888; border: 1px solid #d9d9d9; }
+  .tag-special { background: #fff2e8; color: #d4380d; border: 1px solid #ffbb96; }
+  .link { color: #1677ff; cursor: pointer; }
+  .link:hover { text-decoration: underline; }
+
+  /* 分页 */
+  .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 14px;
+    font-size: 13px; color: #666; }
+  .pager button { height: 30px; padding: 0 12px; margin: 0 3px; border: 1px solid #d9d9d9;
+    background: #fff; border-radius: 4px; cursor: pointer; font-family: inherit; }
+  .pager button:hover:not(:disabled) { border-color: #1677ff; color: #1677ff; }
+  .pager button:disabled { cursor: not-allowed; color: #ccc; }
+  .pager .current { background: #1677ff; color: #fff; border-color: #1677ff; }
+  .pager select { height: 30px; border: 1px solid #d9d9d9; border-radius: 4px; font-family: inherit; }
+
+  /* 详情弹窗 */
+  .mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none;
+    align-items: center; justify-content: center; z-index: 10; }
+  .mask.show { display: flex; }
+  .modal { background: #fff; border-radius: 8px; width: 780px; max-height: 86vh;
+    overflow: auto; padding: 20px 24px; }
+  .modal h3 { font-size: 15px; margin-bottom: 14px; color: #1677ff; }
+  .modal table { font-size: 13px; }
+  .modal td:first-child { background: #f5f7fa; width: 130px; color: #555; white-space: nowrap; }
+  .close-btn { float: right; border: none; background: none; font-size: 20px; cursor: pointer; color: #999; }
+
+  .loading { text-align: center; color: #999; padding: 30px; }
+</style>
+</head>
+<body>
+<div class="page-header">
+  <h1>大庆炼化 · 设备主数据查询系统</h1>
+  <p>Spring Boot 3 + JPA + MySQL 后端 / 前端原生版（React+AntD 版代码已备好，待网络恢复 npm install 后启用）/ 数据量 19.7 万行</p>
+</div>
+
+<div class="container">
+  <div class="stat-row">
+    <div class="stat-card"><div class="stat-value" id="stat-total">-</div><div class="stat-label">设备总数</div></div>
+    <div class="stat-card"><div class="stat-value" id="stat-special">-</div><div class="stat-label">特种设备</div></div>
+    <div class="stat-card"><div class="stat-value" id="stat-pump">-</div><div class="stat-label">高危泵</div></div>
+    <div class="stat-card"><div class="stat-value" id="stat-using">-</div><div class="stat-label">在用设备</div></div>
+  </div>
+
+  <div class="panel">
+    <div class="filters">
+      <input id="f-keyword" placeholder="名称 / 位号 / 编码 关键字">
+      <select id="f-specialty"><option value="">全部专业</option></select>
+      <select id="f-status"><option value="">全部状态</option></select>
+      <select id="f-grade"><option value="">全部等级</option></select>
+      <button class="btn btn-primary" onclick="query(1)">查 询</button>
+      <button class="btn btn-plain" onclick="resetFilters()">重 置</button>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th><th>设备编码</th><th>设备名称</th><th>专业</th><th>位号</th>
+          <th>等级</th><th>状态</th><th>特种设备</th><th>公司代码</th>
+          <th>投入运行日期</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"><tr><td colspan="11" class="loading">加载中...</td></tr></tbody>
+    </table>
+
+    <div class="pager">
+      <div id="page-info">-</div>
+      <div>
+        <button onclick="prevPage()" id="btn-prev">上一页</button>
+        <span id="page-label" style="margin: 0 6px;">1 / 1</span>
+        <button onclick="nextPage()" id="btn-next">下一页</button>
+        每页
+        <select id="page-size" onchange="query(1)">
+          <option value="20" selected>20</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+        </select> 条
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 详情弹窗 -->
+<div class="mask" id="mask" onclick="if(event.target===this)closeDetail()">
+  <div class="modal">
+    <button class="close-btn" onclick="closeDetail()">×</button>
+    <h3 id="detail-title">设备详情</h3>
+    <div id="detail-body"></div>
+  </div>
+</div>
+
+<script>
+// ============ 全局状态（等价于 React 的 useState）============
+let currentPage = 1;
+let totalPages = 1;
+
+// ============ 初始化：统计 + 下拉选项 + 第一页 ============
+async function init() {
+  const [stats, options] = await Promise.all([
+    fetch('/api/equipments/stats').then(r => r.json()),
+    fetch('/api/equipments/options').then(r => r.json()),
+  ]);
+  document.getElementById('stat-total').textContent = Number(stats.total).toLocaleString();
+  document.getElementById('stat-special').textContent = Number(stats.specialCount).toLocaleString();
+  document.getElementById('stat-pump').textContent = Number(stats.highRiskPumpCount).toLocaleString();
+  const using = (stats.byStatus || []).find(s => s.name === '在用');
+  document.getElementById('stat-using').textContent = using ? Number(using.count).toLocaleString() : '-';
+
+  fillSelect('f-specialty', options.specialties);
+  fillSelect('f-status', options.statuses);
+  fillSelect('f-grade', options.grades);
+  query(1);
+}
+
+function fillSelect(id, values) {
+  const sel = document.getElementById(id);
+  values.forEach(v => {
+    const opt = document.createElement('option');
+    opt.value = v; opt.textContent = v;
+    sel.appendChild(opt);
+  });
+}
+
+// ============ 查询（等价于 React 的 load 函数）============
+async function query(page) {
+  currentPage = page;
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = '<tr><td colspan="11" class="loading">加载中...</td></tr>';
+  const params = new URLSearchParams({
+    page, size: document.getElementById('page-size').value,
+  });
+  const kw = document.getElementById('f-keyword').value.trim();
+  if (kw) params.set('keyword', kw);
+  const sp = document.getElementById('f-specialty').value;
+  if (sp) params.set('specialty', sp);
+  const st = document.getElementById('f-status').value;
+  if (st) params.set('status', st);
+  const gr = document.getElementById('f-grade').value;
+  if (gr) params.set('grade', gr);
+
+  const data = await fetch('/api/equipments?' + params).then(r => r.json());
+  totalPages = data.totalPages;
+
+  if (!data.content.length) {
+    tbody.innerHTML = '<tr><td colspan="11" class="loading">没有匹配的数据</td></tr>';
+  } else {
+    tbody.innerHTML = data.content.map(rowHtml).join('');
+  }
+  document.getElementById('page-info').textContent = `共 ${Number(data.totalElements).toLocaleString()} 条`;
+  document.getElementById('page-label').textContent = `${data.number + 1} / ${totalPages || 1}`;
+  document.getElementById('btn-prev').disabled = data.first;
+  document.getElementById('btn-next').disabled = data.last;
+}
+
+function esc(s) { // 防 XSS 的转义
+  return (s ?? '-') == null || s === '-' ? '-' : String(s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function rowHtml(e) {
+  const gradeTag = e.grade ? `<span class="tag tag-${e.grade}">${e.grade}</span>` : '-';
+  const specialTag = e.isSpecial === '是' ? '<span class="tag tag-special">特种设备</span>' : (e.isSpecial || '-');
+  return `<tr>
+    <td>${e.id}</td>
+    <td>${esc(e.equipmentCode)}</td>
+    <td class="cell-left" title="${esc(e.equipmentName)}">${esc(e.equipmentName)}</td>
+    <td>${esc(e.specialty)}</td>
+    <td>${esc(e.tagNumber)}</td>
+    <td>${gradeTag}</td>
+    <td>${esc(e.status)}</td>
+    <td>${specialTag}</td>
+    <td>${esc(e.companyCode)}</td>
+    <td>${esc(e.commissionDate)}</td>
+    <td><span class="link" onclick="openDetail(${e.id})">详情</span></td>
+  </tr>`;
+}
+
+function resetFilters() {
+  document.getElementById('f-keyword').value = '';
+  document.getElementById('f-specialty').value = '';
+  document.getElementById('f-status').value = '';
+  document.getElementById('f-grade').value = '';
+  query(1);
+}
+function prevPage() { query(Math.max(currentPage - 1, 1)); }
+function nextPage() { query(Math.min(currentPage + 1, totalPages)); }
+
+// 回车搜索
+document.getElementById('f-keyword').addEventListener('keydown', e => {
+  if (e.key === 'Enter') query(1);
+});
+
+// ============ 详情弹窗 ============
+const FIELD_LABELS = [
+  ['erpCode','ERP设备编码'],['equipmentCode','设备编码'],['equipmentName','设备名称'],
+  ['specialty','设备专业'],['tagNumber','设备位号'],['grade','设备等级'],
+  ['categoryCode','设备分类编码'],['funcLocationCode','功能位置编码'],['plannerGroupCode','计划员组编码'],
+  ['status','设备状态'],['techStatus','设备技术状态'],['isSpecial','特种设备'],
+  ['isHighRiskPump','高危泵'],['companyCode','公司代码'],['costCenterCode','成本中心编码'],
+  ['parentCode','上一级设备编码'],['weight','重量'],['weightUnit','重量单位'],
+  ['dimension','尺寸大小'],['commissionDate','投入运行日期'],['purchaseAmount','购置金额(元)'],
+  ['purchaseDate','购置日期'],['manufacturer','制造商'],['manufacturerCountry','制造商国家'],
+  ['specModel','规格型号'],['manufactureYear','制造年'],['manufactureMonth','制造月'],
+  ['factoryNumber','出厂编号'],['seller','销售商'],['assetCode','资产编码'],
+  ['depreciationYears','折旧年限(年)'],['repairUnitCode','维修单位编码'],['wbsCode','WBS编码'],
+  ['installDate','安装日期'],['installLocation','安装地点'],['installUnit','安装单位'],
+  ['plantAreaCode','工厂区域编码'],['designUnit','设计单位'],
+];
+
+async function openDetail(id) {
+  const e = await fetch('/api/equipments/' + id).then(r => r.json());
+  document.getElementById('detail-title').textContent = '设备详情：' + (e.equipmentName || e.equipmentCode || id);
+  let rows = '';
+  for (let i = 0; i < FIELD_LABELS.length; i += 2) {
+    const cells = FIELD_LABELS.slice(i, i + 2)
+      .map(([k, label]) => `<td>${label}</td><td class="cell-left">${esc(e[k])}</td>`)
+      .join('');
+    rows += `<tr>${cells}</tr>`;
+  }
+  document.getElementById('detail-body').innerHTML = `<table>${rows}</table>`;
+  document.getElementById('mask').classList.add('show');
+}
+function closeDetail() { document.getElementById('mask').classList.remove('show'); }
+
+init();
+</script>
+</body>
+</html>

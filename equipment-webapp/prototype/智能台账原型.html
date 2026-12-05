@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>智能台账智能体 · 高保真交互原型</title>
+<style>
+:root{--blue:#1677ff;--blue-dark:#0958d9;--navy:#2f5496;--bg:#f5f7fa;--card:#fff;--line:#e8edf3;--text:#1f2937;--muted:#7a8699;--green:#389e0d;--orange:#d46b08;--red:#cf1322;--purple:#722ed1;--shadow:0 2px 10px rgba(31,45,61,.05)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;font-size:13px}button,input,select,textarea{font:inherit}button{cursor:pointer}.app{display:flex;min-height:100vh}.sidebar{width:216px;flex:0 0 216px;background:#fff;border-right:1px solid var(--line);height:100vh;position:sticky;top:0;display:flex;flex-direction:column;z-index:20}.logo{height:70px;display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #f0f2f5}.logo-mark{width:36px;height:36px;border-radius:10px;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}.logo-title{font-size:14px;font-weight:600}.logo-sub{font-size:11px;color:#98a2b3;margin-top:3px}.nav{padding:10px 8px;overflow:auto;flex:1}.nav-group{color:#a0a9b8;font-size:11px;padding:12px 10px 6px}.nav-item{width:100%;height:40px;border:0;background:transparent;border-radius:7px;display:flex;align-items:center;gap:10px;padding:0 11px;color:#4e5969;text-align:left;margin:2px 0;position:relative}.nav-item:hover{background:#f5f8fc;color:var(--blue)}.nav-item.active{background:#e6f4ff;color:var(--blue);font-weight:500}.nav-icon{width:18px;height:18px;border:1px solid currentColor;border-radius:5px;display:grid;place-items:center;font-size:10px;opacity:.8}.nav-badge{margin-left:auto;background:#ff4d4f;color:#fff;border-radius:9px;min-width:18px;height:18px;line-height:18px;text-align:center;font-size:11px}.sidebar-foot{padding:12px 16px;border-top:1px solid var(--line);font-size:11px;color:#9aa4b2}.main{flex:1;min-width:0}.topbar{height:64px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 20px;position:sticky;top:0;z-index:15}.page-heading{display:flex;align-items:baseline;gap:12px;min-width:0}.page-title{font-size:17px;font-weight:600;white-space:nowrap}.page-subtitle{font-size:12px;color:#8c98a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top-actions{display:flex;align-items:center;gap:8px;margin-left:16px}.content{padding:16px;max-width:1680px;margin:auto}.btn{height:32px;padding:0 14px;border:1px solid #d9dee7;background:#fff;color:#445065;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}.btn:hover{border-color:var(--blue);color:var(--blue)}.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}.btn.primary:hover{background:var(--blue-dark)}.btn.danger{color:var(--red);border-color:#ffccc7}.btn.text{border:0;background:transparent;color:var(--blue);padding:0 6px}.btn.sm{height:27px;padding:0 9px;font-size:12px}.btn:disabled{opacity:.45;cursor:not-allowed}.tag{display:inline-flex;align-items:center;height:23px;padding:0 8px;border-radius:4px;background:#f2f4f7;color:#596579;font-size:12px;white-space:nowrap}.tag.blue{background:#e6f4ff;color:#0958d9}.tag.green{background:#f6ffed;color:#389e0d}.tag.orange{background:#fff7e6;color:#d46b08}.tag.red{background:#fff1f0;color:#cf1322}.tag.purple{background:#f9f0ff;color:#722ed1}.card{background:#fff;border:1px solid #edf0f4;border-radius:10px;box-shadow:var(--shadow);margin-bottom:14px}.card-head{min-height:50px;padding:12px 16px;border-bottom:1px solid #f0f2f5;display:flex;align-items:center;justify-content:space-between;gap:10px}.card-title{font-size:14px;font-weight:600}.card-sub{font-size:12px;color:#929cac;margin-top:3px}.card-body{padding:16px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:14px}.stat{background:#fff;border:1px solid #edf0f4;border-radius:10px;padding:18px;box-shadow:var(--shadow);position:relative;overflow:hidden}.stat:after{content:"";position:absolute;right:0;top:0;width:4px;height:100%;background:#e6f4ff}.stat-label{color:#7c8899;margin-bottom:9px}.stat-value{font-size:27px;font-weight:600;line-height:1.2}.stat-foot{font-size:12px;color:#9aa4b2;margin-top:8px}.grid-2{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}.grid-even{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.toolbar .spacer{flex:1}.input,.select{height:32px;border:1px solid #d9dee7;border-radius:6px;padding:0 10px;background:#fff;color:#344054;outline:none}.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 2px rgba(22,119,255,.08)}.input::placeholder{color:#a4adbb}.table-wrap{overflow:auto;border:1px solid #e8edf3;border-radius:7px}table{width:100%;border-collapse:collapse;font-size:13px}th{background:var(--navy);color:#fff;font-weight:500;text-align:center;vertical-align:middle;padding:10px 11px;white-space:nowrap;border-right:1px solid rgba(255,255,255,.16)}td{text-align:center;vertical-align:middle;padding:9px 11px;border-right:1px solid #edf0f4;border-bottom:1px solid #edf0f4;color:#3f4c5f;line-height:1.5}tr:nth-child(even) td{background:#f2f7fb}tbody tr:hover td{background:#ecf5ff}tr:last-child td{border-bottom:0}.cell-error{background:#fff1f0!important;color:#cf1322}.cell-warn{background:#fff7e6!important;color:#d46b08}.empty{text-align:center;padding:42px 16px;color:#98a2b3}.empty-icon{width:48px;height:48px;border:2px dashed #c7cfdb;border-radius:12px;margin:0 auto 12px;display:grid;place-items:center;color:#a8b2c1}.alert{border:1px solid #91caff;background:#e6f4ff;color:#0958d9;border-radius:8px;padding:12px 14px;margin-bottom:14px;line-height:1.6}.alert.warning{border-color:#ffd591;background:#fff7e6;color:#ad4e00}.alert.error{border-color:#ffa39e;background:#fff1f0;color:#a8071a}.alert.success{border-color:#b7eb8f;background:#f6ffed;color:#237804}.upload-zone{border:1.5px dashed #b8c5d8;background:#fafcff;border-radius:10px;padding:30px;text-align:center;transition:.2s}.upload-zone:hover{border-color:var(--blue);background:#f5faff}.upload-symbol{width:52px;height:52px;border-radius:50%;background:#e6f4ff;color:var(--blue);display:grid;place-items:center;margin:0 auto 12px;font-size:22px}.upload-title{font-size:15px;font-weight:500;margin-bottom:7px}.upload-help{color:#8d99a9;line-height:1.8}.file-list{display:grid;gap:8px;margin-top:14px}.file-item{display:flex;align-items:center;gap:10px;border:1px solid #e8edf3;background:#fff;border-radius:7px;padding:10px 12px}.file-type{width:34px;height:34px;border-radius:7px;background:#e6f4ff;color:var(--blue);display:grid;place-items:center;font-size:10px}.file-meta{flex:1;min-width:0}.file-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.file-status{font-size:11px;color:#8c98a8;margin-top:3px}.progress{height:7px;background:#edf1f6;border-radius:5px;overflow:hidden}.progress-bar{height:100%;background:var(--blue);border-radius:5px;transition:width .2s}.upload-progress{background:#f8fbff;border:1px solid #dcecff;border-radius:8px;padding:14px;margin-top:14px}.progress-info{display:flex;justify-content:space-between;gap:12px;margin-bottom:9px}.steps{display:flex;align-items:flex-start;overflow:auto;padding:10px 4px 16px}.step{flex:1;min-width:115px;text-align:center;position:relative}.step:not(:last-child):after{content:"";position:absolute;top:16px;left:calc(50% + 22px);right:calc(-50% + 22px);height:2px;background:#dfe5ee}.step.done:not(:last-child):after{background:#91caff}.step-dot{width:32px;height:32px;border-radius:50%;background:#f0f2f5;color:#8c98a8;display:grid;place-items:center;margin:0 auto 8px;position:relative;z-index:1;border:1px solid #dfe5ee}.step.done .step-dot{background:#e6f4ff;color:var(--blue);border-color:#91caff}.step.active .step-dot{background:var(--blue);color:#fff;border-color:var(--blue)}.step-title{font-weight:500}.step-desc{font-size:11px;color:#98a2b3;margin-top:4px}.tabs{display:flex;gap:22px;border-bottom:1px solid var(--line);background:#fff;padding:0 16px;height:48px;align-items:stretch;position:sticky;top:64px;z-index:10}.tab{border:0;background:transparent;color:#657185;padding:0 2px;position:relative}.tab.active{color:var(--blue);font-weight:500}.tab.active:after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--blue)}.tab-count{display:inline-block;background:#f0f2f5;border-radius:8px;padding:0 5px;font-size:11px;margin-left:3px}.draft-item{display:flex;align-items:center;gap:12px;border:1px solid #e8edf3;border-radius:8px;padding:14px;margin-bottom:10px}.draft-info{flex:1}.draft-name{font-weight:500;margin-bottom:5px}.draft-meta{color:#8a96a6;font-size:12px;line-height:1.7}.recognition-hero{display:grid;grid-template-columns:240px 1fr;gap:18px}.image-preview{height:180px;border-radius:8px;background:#eef3f8;border:1px solid #dce4ed;display:grid;place-items:center;color:#738198;position:relative;overflow:hidden}.image-preview:before{content:"";position:absolute;width:120px;height:140px;background:#fff;border:1px solid #ccd6e2;transform:rotate(-4deg)}.image-preview span{position:relative;z-index:1;background:rgba(255,255,255,.9);padding:8px 12px;border-radius:5px}.confidence{font-size:32px;color:var(--green);font-weight:600}.rule-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.rule-card{border:1px solid #e8edf3;border-radius:8px;padding:14px;background:#fbfcfe}.rule-name{font-weight:500;margin-bottom:6px}.rule-desc{font-size:12px;color:#8793a5;line-height:1.6}.flow-line{display:flex;align-items:center;gap:8px;overflow:auto;padding:20px 4px}.flow-node{min-width:132px;border:1px solid #cfe2f8;background:#f5faff;border-radius:9px;padding:14px 10px;text-align:center}.flow-node.warn{border-color:#ffd591;background:#fffbf2}.flow-arrow{color:#9aa4b2}.timeline{position:relative;padding-left:24px}.timeline:before{content:"";position:absolute;left:6px;top:6px;bottom:6px;width:1px;background:#dfe5ee}.timeline-item{position:relative;padding:0 0 20px 8px;line-height:1.7}.timeline-item:before{content:"";position:absolute;left:-23px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--blue);border:2px solid #e6f4ff}.timeline-time{font-size:11px;color:#9aa4b2}.agent{position:fixed;right:0;top:64px;bottom:0;width:350px;background:#fff;border-left:1px solid var(--line);z-index:30;box-shadow:-5px 0 18px rgba(31,45,61,.08);display:none;flex-direction:column}.agent.open{display:flex}.agent-head{padding:14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.agent-body{flex:1;overflow:auto;padding:14px;background:#fafbfc}.message{background:#fff;border:1px solid #e8edf3;border-radius:8px;padding:11px;margin-bottom:10px;line-height:1.7}.message.user{background:#e6f4ff;border-color:#bae0ff}.agent-foot{padding:12px;border-top:1px solid var(--line);display:flex;gap:8px}.agent-foot .input{flex:1}.modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:100;display:none;align-items:center;justify-content:center;padding:24px}.modal-mask.open{display:flex}.modal{background:#fff;border-radius:11px;width:min(1120px,94vw);height:min(650px,88vh);min-width:680px;min-height:400px;max-width:96vw;max-height:92vh;resize:both;overflow:auto;box-shadow:0 18px 55px rgba(0,0,0,.2);display:flex;flex-direction:column}.modal.small{width:480px;height:auto;min-width:360px;min-height:0;resize:none}.modal-head{padding:15px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:#fff;z-index:3}.modal-title{font-size:15px;font-weight:600}.modal-close{border:0;background:transparent;font-size:20px;color:#8c98a8}.modal-body{padding:16px;flex:1}.modal-foot{padding:12px 18px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;position:sticky;bottom:0;background:#fff}.transpose{min-width:850px}.transpose th:first-child,.transpose td:first-child{position:sticky;left:0;z-index:1;background:#f7f9fc;font-weight:500}.transpose th:first-child{background:var(--navy);z-index:2}.transpose input{width:110px;text-align:center;border:1px solid transparent;background:transparent;padding:5px;border-radius:4px}.transpose input:hover,.transpose input:focus{border-color:#91caff;background:#fff;outline:none}.toast{position:fixed;left:50%;top:78px;transform:translateX(-50%) translateY(-12px);background:#fff;border:1px solid #e8edf3;border-radius:7px;box-shadow:0 6px 22px rgba(0,0,0,.12);padding:10px 16px;z-index:200;opacity:0;pointer-events:none;transition:.2s}.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}.pagination{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px;color:#7d8898}.page-btn{width:28px;height:28px;border:1px solid #dfe4eb;background:#fff;border-radius:5px}.page-btn.active{background:var(--blue);color:#fff;border-color:var(--blue)}.kpi-bar{height:8px;background:#edf1f6;border-radius:5px;overflow:hidden;margin:7px 0}.kpi-bar span{display:block;height:100%;background:var(--blue)}.demo-ribbon{position:fixed;right:14px;bottom:12px;background:rgba(47,84,150,.9);color:#fff;border-radius:5px;padding:4px 9px;font-size:11px;z-index:12;pointer-events:none}
+@media(max-width:1100px){.stats{grid-template-columns:repeat(2,1fr)}.grid-2{grid-template-columns:1fr}.rule-grid{grid-template-columns:repeat(2,1fr)}.page-subtitle{display:none}.agent{width:320px}}@media(max-width:760px){.combo{flex:1 1 100%;width:100%}.combo-list{max-width:calc(100vw - 110px)}.sidebar{width:70px;flex-basis:70px}.logo{padding:12px 17px}.logo>div:last-child,.nav-group,.nav-label,.nav-badge,.sidebar-foot{display:none}.nav-item{justify-content:center;padding:0}.topbar{padding:0 12px}.content{padding:10px}.stats,.grid-even,.rule-grid{grid-template-columns:1fr}.recognition-hero{grid-template-columns:1fr}.top-actions .btn:first-child{display:none}.modal{min-width:90vw}.page-title{font-size:15px}}
+.chip-done{color:#98a2b3;font-size:12px;font-weight:400}
+.tpl-label{font-weight:500;color:#445065;white-space:nowrap}
+.combo{position:relative;width:420px;flex:0 0 420px}
+.combo-input{width:100%;padding-right:28px}
+.combo-arrow{position:absolute;right:11px;top:8px;color:#8c98a8;pointer-events:none}
+.combo-list{position:absolute;left:0;top:calc(100% + 4px);min-width:100%;width:max-content;max-width:580px;background:#fff;border:1px solid #d9dee7;border-radius:8px;box-shadow:0 8px 24px rgba(31,45,61,.14);z-index:30;max-height:280px;overflow:auto;padding:4px}
+.combo-option{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;border-radius:6px;padding:8px 10px;text-align:left;color:#344054;font-size:13px}
+.combo-option.hover,.combo-option:hover{background:#e6f4ff}
+.combo-option.selected{color:var(--blue)}
+.combo-meta{margin-left:auto;font-size:12px;color:#98a2b3;white-space:nowrap}
+.combo-option mark{background:#ffe58f;color:inherit;border-radius:2px;padding:0 1px}
+.combo-empty{padding:12px;color:#98a2b3;text-align:center}
+.batch-strip{padding:12px 16px;border-bottom:1px solid var(--line);background:#fbfcfe}
+.batch-line{display:flex;align-items:flex-start;gap:10px}
+.cat-tag{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:1px solid #91caff;border-radius:6px;background:#fff;color:#0958d9;font-weight:500;white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:8px;flex:1;min-width:0;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border:1px solid #d9dee7;background:#fff;border-radius:6px;color:#445065;font-size:12px}
+.chip:hover{border-color:var(--blue);color:var(--blue)}
+.chip.active{border-color:var(--blue);background:#e6f4ff;color:var(--blue);font-weight:500}
+.chip-dot{width:6px;height:6px;border-radius:50%;background:var(--red)}
+ .alert.info{border-color:#91caff;background:#f0f7ff;color:#0958d9}
+.combo-code{font-weight:500;white-space:nowrap}
+.combo-name{white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="logo"><div class="logo-mark">AI</div><div><div class="logo-title">智能台账智能体</div><div class="logo-sub">设备完整性 · 原型演示</div></div></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="sidebar-foot">V1.0 · 单文件交互原型<br>所有数据均为演示数据</div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div class="page-heading"><span class="page-title" id="page-title"></span><span class="page-subtitle" id="page-subtitle"></span></div>
+      <div class="top-actions"><span class="tag blue" id="batch-tag">当前批次 #39</span><button class="btn" data-action="reset">重置演示</button><button class="btn primary" data-action="toggle-agent">智能体</button></div>
+    </header>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+<aside class="agent" id="agent">
+  <div class="agent-head"><div><b>台账智能体</b><div class="card-sub">已连接原型演示数据</div></div><button class="btn text" data-action="toggle-agent">收起</button></div>
+  <div class="agent-body" id="agent-body"><div class="message">我可以引导你演示完整链路。建议先进入“数据池”，点击右上角“资料上传”，再点击“开始演示上传”。</div><div class="message">当前工单批次有22行数据、4个问题。你也可以直接问我：“还有哪些问题？”</div></div>
+  <div class="agent-foot"><input class="input" id="agent-input" placeholder="输入演示指令"><button class="btn primary" data-action="agent-send">发送</button></div>
+</aside>
+<div class="modal-mask" id="modal-mask"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+<div class="demo-ribbon">原型演示 · 不写数据库</div>
+
+<script id="prototype-core">
+(function(){
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const pad = value => String(value).padStart(2,'0');
+  const workTypes = ['ZS01-日常维修','ZS02-停工大检修','ZS03-抢修','ZS04-检验检测','ZS05-技改','ZS06-非生产维修'];
+  const jobTypes = ['动火作业','受限空间作业','高处作业','吊装作业','盲板抽堵作业','临时用电作业','破土作业','断路作业'];
+  const specialties = ['动设备专业','静设备专业','电气专业','仪表专业','工艺专业'];
+  const statuses = ['未开始','执行中','已完成','已关闭','已取消'];
+  const headers = ['序号','工单编码','工单类型','作业类型','专业','工单描述','设备编码','装置编码','工单状态','计划开始日期','实际完成日期'];
+  const workOrderCols = ['序号','工单编码','工单类型','专业','设备编码','工单状态','计划开始日期'];
+  const deviceCols = ['序号','设备编码','设备名称','设备位号','功能位置编码','规格型号','设备状态'];
+  function makeDeviceRows(batchId,count,idBase){
+    const kinds=[['P','离心泵','IH100-65-200'],['E','换热器','BEM600-2.5-150'],['T','储罐','5000m³'],['V','阀门','Z41H-16C DN100']];
+    return Array.from({length:count},(_,index)=>{
+      const n=idBase+index;const rowNo=index+1;const kind=kinds[n%kinds.length];
+      const data={'序号':rowNo,'ERP设备编码':'900'+(100000+n),'设备编码':'7100-LY02-'+kind[0]+'-'+String(n).padStart(3,'0'),'设备名称':kind[1]+' '+(Math.floor((n-1)/kinds.length)+1)+'#','设备位号':kind[0]+'-'+(100+rowNo),'功能位置编码':'7100-LY02','规格型号':kind[2],'设备状态':['在用','备用','停用'][n%3]};
+      if(batchId===37&&(rowNo===3||rowNo===11))data['设备编码']='';
+      if(batchId===37&&rowNo===15)data['设备位号']='';
+      return {id:n,batchId,rowNo,data,checkStatus:'ok',issueCount:0};
+    });
+  }
+  function makeRows(){
+    return Array.from({length:22},(_,index)=>{
+      const n=index+1;
+      const data={
+        '序号':n,'工单编码':'WO-2026-'+String(n).padStart(3,'0'),'工单类型':workTypes[index%workTypes.length],
+        '作业类型':jobTypes[index%jobTypes.length],'专业':specialties[index%specialties.length],
+        '工单描述':['机泵例行检查与轴承维护','法兰密封点泄漏处理','仪表回路校验','阀门执行机构检修'][index%4],
+        '设备编码':'7100-LY02-P-'+String(n).padStart(3,'0'),'装置编码':'7100-LY02',
+        '工单状态':statuses[index%statuses.length],'计划开始日期':'2026-11-'+pad((index%25)+1),'实际完成日期':index%5===2?'2026-11-26':''
+      };
+      if(n===2)data['工单编码']='';
+      if(n===5)data['设备编码']='';
+      if(n===7)data['工单状态']='处理中';
+      if(n===9)data['计划开始日期']='2026/11/20';
+      return {id:n,batchId:39,rowNo:n+1,data,checkStatus:'ok',issueCount:0};
+    });
+  }
+  function validateBatch(input,batchId){
+    const state=clone(input);const batch=state.batches.find(item=>item.id===batchId);
+    const isWorkOrder=!batch||batch.templateCode==='TMP-WO-01';
+    const issues=state.issues.filter(item=>item.batchId!==batchId);
+    state.rows.forEach(row=>{
+      if(row.batchId!==batchId)return;
+      const add=(fieldName,severity,message)=>issues.push({id:issues.length+1,batchId,rowId:row.id,rowNo:row.rowNo,fieldName,severity,message,currentValue:row.data[fieldName]||''});
+      if(isWorkOrder){
+        if(!String(row.data['工单编码']||'').trim())add('工单编码','错误','必填字段不能为空');
+        if(!String(row.data['设备编码']||'').trim())add('设备编码','错误','设备编码为必填字段');
+        if(!specialties.includes(row.data['专业']))add('专业','错误','专业必须填写有效字典值');
+        if(row.data['工单状态']&&!statuses.includes(row.data['工单状态']))add('工单状态','警告','工单状态不在标准字典中，建议改为“执行中”');
+        if(row.data['工单类型']&&!workTypes.includes(row.data['工单类型']))add('工单类型','警告','工单类型不在标准字典中');
+        const date=row.data['计划开始日期'];
+        if(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date))add('计划开始日期','警告','日期建议使用YYYY-MM-DD格式');
+      }else{
+        if(!String(row.data['设备编码']||'').trim())add('设备编码','错误','设备编码为必填字段');
+        if(!String(row.data['设备位号']||'').trim())add('设备位号','警告','设备位号为空，建议补齐');
+      }
+    });
+    state.issues=issues;
+    state.rows.forEach(row=>{
+      const own=issues.filter(item=>item.rowId===row.id);
+      row.issueCount=own.length;row.checkStatus=own.some(item=>item.severity==='错误')?'error':'ok';
+    });
+    if(batch){batch.problemCount=issues.filter(item=>item.batchId===batchId).length;batch.status=batch.status==='imported'?'imported':'validated';}
+    return state;
+  }
+  function createInitialState(){
+    const base={
+      drafts:[{id:1,code:'TMP-ERP-01',name:'ERP设备台账',category:'设备主数据',status:'pending',fileName:'设备主数据_ERP导出格式.xlsx',totalRows:38,reason:'识别为ERP导出的设备主数据，需要建立原始英文表头与标准中文字段的映射。',
+        fields:[
+          {name:'ERP设备编码',sourceHeader:'EQP_NO',dataType:'code',required:true,maxLength:64,regex:''},
+          {name:'设备编码',sourceHeader:'EQP_CODE',dataType:'code',required:true,maxLength:64,regex:''},
+          {name:'设备名称',sourceHeader:'EQP_DESC',dataType:'text',required:true,maxLength:255,regex:''},
+          {name:'设备位号',sourceHeader:'TAG_NO',dataType:'code',required:false,maxLength:64,regex:''},
+          {name:'功能位置编码',sourceHeader:'FUNC_LOC',dataType:'code',required:false,maxLength:64,regex:''},
+          {name:'规格型号',sourceHeader:'SPEC_MODEL',dataType:'text',required:false,maxLength:255,regex:''}
+        ],
+        rules:[{field:'ERP设备编码',ruleType:'required',param:'',severity:'错误',message:'ERP设备编码不能为空'},{field:'设备编码',ruleType:'required',param:'',severity:'错误',message:'设备编码不能为空'},{field:'设备位号',ruleType:'regex',param:'^[A-Z0-9-]+$',severity:'警告',message:'位号建议使用字母、数字和连字符'}]
+      }],
+      templates:[
+        {code:'TMP-WO-01',name:'工单台账初始化模板',category:'维修工单管理',fieldCount:11},
+        {code:'SBZSJ-02',name:'设备主数据初始化模板',category:'设备主数据',fieldCount:38},
+        {code:'TMP-VALVE-01',name:'阀门台账初始化模板',category:'阀门台账',fieldCount:25}
+      ],
+      batches:[
+        {id:39,batchNo:'REC-20261126-039',fileName:'维修工单截图.png',templateCode:'TMP-WO-01',templateName:'工单台账初始化模板',category:'维修工单管理',totalRows:22,fieldCount:11,problemCount:0,status:'pending',confidence:.96,headers,columns:workOrderCols},
+        {id:38,batchNo:'IMP-20261126-038',fileName:'设备主数据_炼油二部.xlsx',templateCode:'SBZSJ-02',templateName:'设备主数据初始化模板',category:'设备主数据',totalRows:50,fieldCount:38,problemCount:0,status:'imported',columns:deviceCols},
+        {id:37,batchNo:'IMP-20261126-037',fileName:'设备主数据_储运部.xlsx',templateCode:'SBZSJ-02',templateName:'设备主数据初始化模板',category:'设备主数据',totalRows:30,fieldCount:38,problemCount:0,status:'pending',columns:deviceCols}
+      ],
+      rows:makeRows().concat(makeDeviceRows(38,50,101),makeDeviceRows(37,30,201)),issues:[],importLogs:[],uploadResults:[],templateTotal:51,fieldTotal:643,
+      activity:[{time:'11:18:06',text:'维修工单截图识别完成，共22行、11个字段'},{time:'11:18:04',text:'视觉模型匹配TMP-WO-01，置信度0.96'},{time:'11:17:58',text:'设备主数据_ERP导出格式.xlsx生成模板草案'}]
+    };
+    return validateBatch(validateBatch(base,37),39);
+  }
+  function adoptDraft(input,draftId){
+    const state=clone(input);const draft=state.drafts.find(item=>item.id===draftId);
+    if(!draft||draft.status!=='pending')throw new Error('草案已处理或不存在');
+    draft.status='adopted';
+    if(!state.templates.some(item=>item.code===draft.code))state.templates.push({code:draft.code,name:draft.name,category:draft.category,fieldCount:draft.fields.length});
+    if(!state.batches.some(item=>item.id===40))state.batches.push({id:40,batchNo:'IMP-20261127-040',fileName:draft.fileName,templateCode:draft.code,templateName:draft.name,category:draft.category,totalRows:38,fieldCount:draft.fields.length,problemCount:0,status:'parsed',headers:draft.fields.map(field=>field.name),columns:draft.fields.map(field=>field.name)});
+    if(!state.rows.some(item=>item.batchId===40))state.rows=state.rows.concat(makeDeviceRows(40,38,301));
+    state.activity.unshift({time:'11:28:16',text:'采纳'+draft.code+'，英文表头已映射为中文字段并生成38行批次'});
+    return state;
+  }
+  function fixField(input,rowId,fieldName,value){
+    const state=clone(input);const row=state.rows.find(item=>item.id===Number(rowId));
+    if(!row)throw new Error('数据行不存在');
+    row.data[fieldName]=String(value);
+    return state;
+  }
+  function promoteBatch(input,batchId){
+    const state=clone(input);const errors=state.issues.filter(item=>item.batchId===batchId&&item.severity==='错误');
+    if(errors.length)throw new Error('仍有'+errors.length+'个错误，请修正并复验');
+    const batch=state.batches.find(item=>item.id===batchId);if(!batch)throw new Error('批次不存在');
+    batch.status='imported';
+    state.importLogs.unshift({id:Date.now(),batchId,time:'2026-11-27 11:30:00',action:'insert',written:batch.totalRows,target:'tpl_tmp_wo_01',bizKey:'工单编码',diff:'22行新增；raw_json保留原始识别数据'});
+    state.activity.unshift({time:'11:30:00',text:'批次#39入库完成，写入tpl_tmp_wo_01共22行'});
+    return state;
+  }
+  function uploadLabel({file,phase,uploadPct}){return file+' · '+phase+(phase==='上传'?' '+uploadPct+'%':'');}
+  globalThis.PrototypeCore=Object.freeze({createInitialState,validateBatch,adoptDraft,fixField,promoteBatch,uploadLabel,headers,workTypes,jobTypes,specialties,statuses});
+})();
+</script>
+
+<script>
+const C=PrototypeCore;
+const menuGroups=[
+ {label:'智能体工作台',items:[['flow','流程总览','流'],['cockpit','总览驾驶舱','览'],['pool','数据池','池'],['extract','识别与抽取','识'],['master','设备主数据','设'],['verify','补齐与确认','确'],['archive','入库与追溯','库']]},
+ {label:'知识与档案',items:[['stdlib','字段标准库','标'],['rules','规则库','规'],['know','知识沉淀','知'],['logs','运行日志','志']]}
+];
+const titles={flow:['流程总览','资料上传到入库追溯的全链路演示'],cockpit:['总览驾驶舱','批次、行数、问题数、入库情况一屏掌握'],extract:['识别与抽取','查看图片识别、多行提取与模板匹配结果'],pool:['数据池','新数据先进入待检区，逐行查看与修正'],master:['设备主数据','正式设备台账查询与字段展示'],verify:['补齐与确认','模板草案确认建模板 → 数据校验补齐 → 一键入库'],archive:['入库与追溯','入库动作、业务键与字段级变更留痕'],stdlib:['字段标准库','模板 × 字段清单，识别与校验均以此为准'],rules:['规则库','必填、长度、格式、字典、日期逻辑与关联规则'],know:['知识沉淀','缺陷、检修、RCA案例的知识化沉淀（规划）'],logs:['运行日志','批次轨迹与操作留痕全量记录']};
+let state=C.createInitialState();
+let ui={page:'cockpit',verifyTab:'drafts',poolPage:1,poolKeyword:'',poolStatus:'',poolTemplate:'TMP-WO-01',poolBatchId:39,poolTplKeyword:'',poolTplOpen:false,poolTplIndex:0,agentOpen:false,uploadTimer:null,upload:{running:false,done:0,total:3,file:'',phase:'',uploadPct:0,elapsed:0},modal:null};
+const content=document.getElementById('content');
+const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const badge=(text,type='')=>'<span class="tag '+type+'">'+esc(text)+'</span>';
+const batchIssues=batchId=>state.issues.filter(i=>i.batchId===batchId);
+const errorCount=(batchId=39)=>batchIssues(batchId).filter(i=>i.severity==='错误').length;
+const warningCount=(batchId=39)=>batchIssues(batchId).filter(i=>i.severity==='警告').length;
+const activeBatch=()=>state.batches.find(b=>b.id===39);
+function toast(message){const el=document.getElementById('toast');el.textContent=message;el.classList.add('show');clearTimeout(ui.toastTimer);ui.toastTimer=setTimeout(()=>el.classList.remove('show'),2400)}
+function stat(label,value,foot){return '<div class="stat"><div class="stat-label">'+label+'</div><div class="stat-value">'+value+'</div><div class="stat-foot">'+foot+'</div></div>'}
+function table(headers,rows,classes=''){return '<div class="table-wrap"><table class="'+classes+'"><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'}
+function pageCockpit(){
+ const batch=activeBatch();
+ return '<div class="stats">'+stat('规则包模板',state.templateTotal+' 套','当前运行库实际基线')+stat('标准字段',state.fieldTotal+' 个','611个启用字段')+stat('识别数据',batch.totalRows+' 行','工单截图 · 11个字段')+stat('待处理问题',(errorCount()+warningCount())+' 个',errorCount()+'个错误 · '+warningCount()+'个警告')+'</div>'+
+ '<div class="grid-2"><section class="card"><div class="card-head"><div><div class="card-title">推荐演示路径</div><div class="card-sub">从资料进入到正式入库，约2分钟完成</div></div><button class="btn primary" data-action="open-upload">开始演示</button></div><div class="card-body"><div class="steps">'+[['1','上传资料','Excel / 图片 / PDF'],['2','确认识别','22行完整提取'],['3','处理草案','字段与规则可编辑'],['4','校验修正','定位到行和字段'],['5','入库追溯','保留字段差异']].map((s,i)=>'<div class="step '+(i===0?'active':'')+'"><div class="step-dot">'+s[0]+'</div><div class="step-title">'+s[1]+'</div><div class="step-desc">'+s[2]+'</div></div>').join('')+'</div></div></section>'+
+ '<section class="card"><div class="card-head"><div class="card-title">当前批次健康度</div><span class="tag orange">需复核</span></div><div class="card-body"><div class="toolbar"><span>数据完整度</span><b>91%</b></div><div class="kpi-bar"><span style="width:91%"></span></div><div class="toolbar"><span>字段标准化率</span><b>100%</b></div><div class="kpi-bar"><span style="width:100%"></span></div><div class="toolbar"><span>校验通过率</span><b>'+Math.round((22-errorCount())/22*100)+'%</b></div><div class="kpi-bar"><span style="width:'+Math.round((22-errorCount())/22*100)+'%"></span></div><p class="card-sub">提示：警告不阻断演示入库，错误需先修正。</p></div></section></div>'+
+ '<section class="card"><div class="card-head"><div class="card-title">最近处理批次</div><button class="btn text" data-page="pool" data-batch="39">进入数据池</button></div>'+table(['批次','文件','模板','数据量','问题','状态','操作'],[['<b>REC-20261126-039</b>','维修工单截图.png',badge('TMP-WO-01','blue'),'22行 / 11字段',badge(state.issues.length+'个','orange'),badge(batch.status==='imported'?'已入库':'已校验',batch.status==='imported'?'green':'blue'),'<button class="btn text" data-page="verify">处理</button>'],['IMP-20261126-038','设备主数据_炼油二部.xlsx',badge('SBZSJ-02','blue'),'50行 / 38字段','0个',badge('已入库','green'),'<button class="btn text" data-page="archive">追溯</button>']].map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>'))+'</section>';
+}
+function pageFlow(){
+ const nodes=[['资料上传','多类型统一入口'],['识别与匹配','字段提取与模板评分'],['模板草案','低命中时人工确认'],['数据池','保留原行与原始JSON'],['规则校验','错误与警告分级'],['正式入库','主数据或动态专表'],['入库追溯','批次与字段差异']];
+ return '<section class="card"><div class="card-head"><div><div class="card-title">端到端业务闭环</div><div class="card-sub">核心原则：机器预处理，人工只做判断与拍板</div></div></div><div class="card-body"><div class="flow-line">'+nodes.map((n,i)=>'<div class="flow-node '+(i===2?'warn':'')+'"><b>'+n[0]+'</b><div class="card-sub">'+n[1]+'</div></div>'+(i<nodes.length-1?'<span class="flow-arrow">→</span>':'')).join('')+'</div></div></section><div class="grid-even"><div class="alert"><b>模板匹配门槛</b><br>Excel至少命中3个字段；图片/PDF匹配置信度达到0.75。低命中资料不会硬归入现有模板。</div><div class="alert warning"><b>人工控制点</b><br>草案采纳、识别确认、字段修正与正式入库均可由业务人员复核。</div></div>';
+}
+function uploadPanel(){
+ const u=ui.upload;
+ const results=state.uploadResults.length?'<section class="card"><div class="card-head"><div class="card-title">处理结果</div><span class="tag green">全部完成</span></div>'+table(['文件','类型','处理结果','说明','操作'],state.uploadResults.map(r=>'<tr><td>'+r.file+'</td><td>'+badge(r.kind,r.kind==='图片'?'purple':'blue')+'</td><td>'+r.result+'</td><td>'+r.note+'</td><td><button class="btn text" data-page="'+(r.kind==='Excel'?'verify':'extract')+'">查看</button></td></tr>'))+'</section>':'';
+ return '<div class="modal-head"><div><div class="modal-title">资料上传</div><div class="card-sub">多类型资料统一入口 · 演示不读取本机文件</div></div><button class="modal-close" data-action="close-modal">×</button></div><div class="modal-body"><div class="alert"><b>演示说明：</b>点击“开始演示上传”后，将依次模拟陌生Excel、22行工单截图和PDF的处理过程。</div><div class="upload-zone"><div class="upload-symbol">↑</div><div class="upload-title">拖拽文件到这里，或选择演示资料</div><div class="upload-help">支持 Excel、PNG/JPG、PDF、ZIP；单文件最大300MB<br>图片与PDF将自动执行识别 → 匹配 → 入池 → 校验</div><div class="toolbar" style="justify-content:center;margin-top:16px"><button class="btn primary" data-action="start-upload" '+(u.running?'disabled':'')+'>开始演示上传</button><button class="btn" data-page="verify">查看模板草案</button></div><div class="file-list"><div class="file-item"><div class="file-type">XLSX</div><div class="file-meta"><div class="file-name">设备主数据_ERP导出格式.xlsx</div><div class="file-status">陌生英文表头 · 预计生成模板草案</div></div><span class="tag orange">待处理</span></div><div class="file-item"><div class="file-type">PNG</div><div class="file-meta"><div class="file-name">维修工单截图.png</div><div class="file-status">表格图片 · 应完整识别22条工单</div></div><span class="tag blue">视觉识别</span></div><div class="file-item"><div class="file-type">PDF</div><div class="file-meta"><div class="file-name">离心泵设备说明书.pdf</div><div class="file-status">单条铭牌字段 · 保留原始附件</div></div><span class="tag blue">附件+识别</span></div></div></div>'+(u.running||u.done?'<div class="upload-progress"><div class="progress-info"><div><b>'+esc(u.file||'演示上传完成')+'</b><div class="card-sub">'+esc(u.phase||'3个文件已处理')+' · 总进度 '+u.done+'/'+u.total+' · 用时 '+u.elapsed+'s</div></div><b>'+u.uploadPct+'%</b></div><div class="progress"><div class="progress-bar" style="width:'+(u.running?u.uploadPct:100)+'%"></div></div></div>':'')+'</div>'+results+'</div>';
+}
+function openUpload(){ui.modal={type:'upload'};openModal(uploadPanel())}
+function pageExtract(){
+ const b=activeBatch();
+ return '<div class="stats">'+stat('识别引擎','视觉模型','DeepSeek视觉识别')+stat('模板置信度','0.96','匹配 TMP-WO-01')+stat('提取记录','22 行','一行不漏')+stat('提取字段','11 个','全部映射为中文字段')+'</div><section class="card"><div class="card-head"><div><div class="card-title">维修工单截图.png</div><div class="card-sub">识别记录 #5 · 附件原文件已保留</div></div><div class="toolbar">'+badge('matched = true','green')+badge('rows = 22','blue')+'</div></div><div class="card-body"><div class="recognition-hero"><div class="image-preview"><span>工单表格截图预览</span></div><div><h3>识别结论</h3><p>资料类型：工单列表 / 多行表格</p><p>推荐模板：<b>TMP-WO-01 工单台账初始化模板</b></p><p>识别原因：工单编码、工单类型、专业、设备编码等字段与模板高度一致。</p><div class="alert success">fields 保存首行，rows 数组保存全部22行；确认后逐行写入数据池。</div><button class="btn primary" data-page="pool" data-batch="39">查看22行数据</button></div></div></div></section>'+rowsTable(state.rows.slice(0,6),false)+'<div class="card-sub" style="margin-top:10px">仅展示前6行样本，完整22行已进入数据池。</div>';
+}
+function issueFor(rowId,field){return state.issues.find(i=>i.rowId===Number(rowId)&&i.fieldName===field)}
+function rowsTable(rows,editable=true,cols=['序号','工单编码','工单类型','专业','设备编码','工单状态','计划开始日期']){
+ return table(cols.concat(editable?['校验','操作']:[]),rows.map(row=>'<tr>'+cols.map(col=>{const issue=issueFor(row.id,col);const cls=issue?(issue.severity==='错误'?'cell-error':'cell-warn'):'';return '<td class="'+cls+'" title="'+(issue?esc(issue.message):'')+'">'+esc(row.data[col])+'</td>'}).join('')+(editable?'<td>'+badge(row.checkStatus==='error'?'错误':row.issueCount?'警告':'通过',row.checkStatus==='error'?'red':row.issueCount?'orange':'green')+'</td><td><button class="btn text" data-action="edit-row" data-row="'+row.id+'">修正</button></td>':'')+'</tr>'));
+}
+function poolBatch(){const list=state.batches.filter(b=>b.templateCode===ui.poolTemplate);return list.find(b=>b.id===ui.poolBatchId)||list[0]}
+function tplWords(){return ui.poolTplKeyword.trim().toLowerCase().split(/\s+/).filter(Boolean)}
+function tplMatches(){
+ const words=tplWords();
+ return state.templates.filter(t=>{const text=(t.code+' '+t.name+' '+t.category).toLowerCase();return words.every(w=>text.includes(w))});
+}
+function hl(text){
+ const words=[...new Set(tplWords())].sort((a,b)=>b.length-a.length);const safe=esc(text);
+ if(!words.length)return safe;
+ return safe.replace(new RegExp('('+words.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi'),'<mark>$1</mark>');
+}
+function tplListHtml(){
+ const list=tplMatches();if(ui.poolTplIndex>=list.length)ui.poolTplIndex=Math.max(0,list.length-1);
+ return list.length?list.map((t,i)=>'<button type="button" class="combo-option'+(i===ui.poolTplIndex?' hover':'')+(t.code===ui.poolTemplate?' selected':'')+'" data-action="pick-template" data-value="'+esc(t.code)+'"><span class="combo-code">'+hl(t.code)+'</span><span class="combo-name">'+hl(t.name)+'</span><span class="combo-meta">'+esc(t.category)+' · '+t.fieldCount+'个字段 · '+state.batches.filter(b=>b.templateCode===t.code).length+'个批次</span></button>').join(''):'<div class="combo-empty">无匹配模板</div>';
+}
+function syncTplList(){const list=document.getElementById('tpl-list');if(!list)return;list.innerHTML=tplListHtml();list.style.display=ui.poolTplOpen?'block':'none'}
+function pickTemplate(code){
+ const t=state.templates.find(item=>item.code===code);if(!t)return;
+ ui.poolTemplate=code;ui.poolTplKeyword='';ui.poolTplOpen=false;
+ ui.poolBatchId=(state.batches.find(b=>b.templateCode===code)||{}).id||null;
+ ui.poolPage=1;ui.poolKeyword='';ui.poolStatus='';render();
+}
+function pagePool(){
+ const tpl=state.templates.find(t=>t.code===ui.poolTemplate)||state.templates[0];
+ const list=state.batches.filter(b=>b.templateCode===tpl.code);const batch=poolBatch();
+ const keyword=ui.poolKeyword.trim();
+ const all=batch?state.rows.filter(row=>row.batchId===batch.id):[];
+ const rows=all.filter(row=>!keyword||Object.values(row.data).join(' ').includes(keyword)).filter(row=>!ui.poolStatus||row.checkStatus===ui.poolStatus);
+ const pages=Math.max(1,Math.ceil(rows.length/8));if(ui.poolPage>pages)ui.poolPage=pages;const start=(ui.poolPage-1)*8;const current=rows.slice(start,start+8);
+ const editable=!!batch&&batch.status!=='imported';
+ const chips=list.map(b=>{const errs=errorCount(b.id);return '<button class="chip'+(batch&&b.id===batch.id?' active':'')+'" data-action="pool-batch" data-value="'+b.id+'" title="'+esc(b.fileName)+'"><span>'+esc(b.batchNo)+'（'+b.totalRows+' 行）</span>'+(errs?'<span class="chip-dot" title="'+errs+'个错误"></span>':'')+(b.status==='imported'?'<span class="chip-done">已入库</span>':'')+'</button>'}).join('');
+ const imported=batch&&batch.status==='imported';
+ const body=batch?
+  '<div class="toolbar" style="margin-bottom:14px"><input class="input" id="pool-keyword" value="'+esc(ui.poolKeyword)+'" placeholder="输入关键字，如编码或名称"><select class="select" id="pool-status"><option value="">全部状态</option><option value="error" '+(ui.poolStatus==='error'?'selected':'')+'>仅看错误</option><option value="ok" '+(ui.poolStatus==='ok'?'selected':'')+'>无错误</option></select><button class="btn primary" data-action="pool-search">查询</button></div>'+
+  '<div class="alert '+(imported?'success':errorCount(batch.id)?'error':'info')+'">'+esc(batch.batchNo)+' · '+esc(batch.fileName)+' · 共'+batch.totalRows+'行'+(imported?'，已入库，数据只读。':'；当前'+errorCount(batch.id)+'个错误、'+warningCount(batch.id)+'个警告。点击问题单元格对应的“修正”即可处理。')+'</div>'+
+  (current.length?rowsTable(current,editable,batch.columns):'<div class="empty">没有符合条件的数据</div>')+
+  '<div class="pagination"><span>总共 '+rows.length+' 条数据</span>'+Array.from({length:pages},(_,i)=>'<button class="page-btn '+(ui.poolPage===i+1?'active':'')+'" data-action="pool-page" data-value="'+(i+1)+'">'+(i+1)+'</button>').join('')+'</div>'
+ :'<div class="empty"><div class="empty-icon">池</div>该模板下还没有批次<br><button class="btn primary" style="margin-top:12px" data-action="open-upload">资料上传</button></div>';
+ return '<section class="card"><div class="card-head" style="flex-wrap:wrap"><div class="toolbar" style="flex-wrap:nowrap"><span class="tpl-label">模板</span><div class="combo" id="tpl-combo"><input class="input combo-input" id="tpl-input" value="'+esc(ui.poolTplKeyword||tpl.code+' '+tpl.name)+'" placeholder="输入模板编码或名称搜索" autocomplete="off"><span class="combo-arrow">▾</span><div class="combo-list" id="tpl-list" style="display:'+(ui.poolTplOpen?'block':'none')+'">'+tplListHtml()+'</div></div></div><div class="toolbar"><button class="btn" data-action="validate">重新校验</button><button class="btn primary" data-action="go-verify">补齐与确认</button><button class="btn" data-action="open-upload">资料上传</button></div></div>'+
+  '<div class="batch-strip"><div class="batch-line"><span class="cat-tag">'+esc(tpl.category)+'</span><div class="chips">'+(chips||'<span class="card-sub">该模板暂无批次，请先上传资料</span>')+'</div></div></div>'+
+  '<div class="card-body">'+body+'</div></section>';
+}
+function draftPanel(){
+ const pending=state.drafts.filter(d=>d.status==='pending');const history=state.drafts.filter(d=>d.status!=='pending');
+ return '<section class="card"><div class="card-head"><div><div class="card-title">待确认模板草案</div><div class="card-sub">大模型只生成建议，采纳后才成为正式模板</div></div>'+badge(pending.length+'个待确认',pending.length?'orange':'green')+'</div><div class="card-body">'+(pending.length?pending.map(d=>'<div class="draft-item"><div class="file-type">TMP</div><div class="draft-info"><div class="draft-name">'+d.code+' · '+d.name+'</div><div class="draft-meta">来源：'+d.fileName+' · '+d.totalRows+'行 · '+d.fields.length+'个演示字段<br>'+d.reason+'</div></div><button class="btn" data-action="view-draft" data-id="'+d.id+'">查看 / 修改</button><button class="btn primary" data-action="adopt-draft" data-id="'+d.id+'">采纳</button><button class="btn text" data-action="dismiss-draft" data-id="'+d.id+'">忽略</button></div>').join(''):'<div class="empty"><div class="empty-icon">✓</div>没有待确认草案</div>')+'</div></section><section class="card"><div class="card-head"><div class="card-title">已处理历史</div></div><div class="card-body">'+(history.length?history.map(d=>'<div class="draft-item"><div class="draft-info"><div class="draft-name">'+d.code+' · '+d.name+'</div><div class="draft-meta">'+d.fileName+'</div></div>'+badge(d.status==='adopted'?'已采纳':'已忽略',d.status==='adopted'?'green':'')+'<button class="btn text danger" data-action="delete-draft" data-id="'+d.id+'">删除</button></div>').join(''):'<div class="empty">暂无已处理记录</div>')+'</div></section>';
+}
+function verifyData(){
+ const b=activeBatch();
+ return '<section class="card"><div class="card-head"><div><div class="card-title">'+b.templateCode+' · '+b.templateName+'</div><div class="card-sub">批次 #39 · 22行 · 11个字段</div></div><div class="toolbar">'+badge(b.status==='imported'?'已入库':'已校验',b.status==='imported'?'green':'blue')+'<button class="btn" data-action="validate">重新校验</button><button class="btn primary" data-action="promote" '+(b.status==='imported'?'disabled':'')+'>一键入库</button></div></div><div class="card-body">'+(state.drafts.some(d=>d.status==='adopted')?'<div class="alert success"><b>草案采纳成功：</b>TMP-ERP-01已建立，批次#40已生成38行中文表头数据。下方继续演示图片识别批次#39的校验与入库。</div>':'')+'<div class="stats" style="grid-template-columns:repeat(3,1fr)">'+stat('数据行','22','完整识别')+stat('错误',errorCount(),'修正后需复验')+stat('警告',warningCount(),'业务复核')+'</div>'+rowsTable(state.rows.slice(0,10))+'<div class="card-sub" style="margin-top:10px">当前展示前10行；数据池支持22行分页查询。</div></div></section>';
+}
+function verifyIssues(){
+ return '<section class="card"><div class="card-head"><div><div class="card-title">字段级问题清单</div><div class="card-sub">每个问题定位到原行号、字段和当前值</div></div><button class="btn" data-action="validate">重新校验</button></div><div class="card-body">'+table(['原行号','字段名','严重程度','问题说明','当前值','操作'],batchIssues(39).map(i=>'<tr><td>'+i.rowNo+'</td><td><b>'+i.fieldName+'</b></td><td>'+badge(i.severity,i.severity==='错误'?'red':'orange')+'</td><td>'+i.message+'</td><td>'+(esc(i.currentValue)||'<span class="tag red">空</span>')+'</td><td><button class="btn text" data-action="fix-issue" data-row="'+i.rowId+'" data-field="'+i.fieldName+'">修正</button></td></tr>'))+'</div></section>';
+}
+function pageVerify(){
+ const pending=state.drafts.filter(d=>d.status==='pending').length;
+ return '<div class="card"><div class="tabs"><button class="tab '+(ui.verifyTab==='drafts'?'active':'')+'" data-action="verify-tab" data-value="drafts">模板草案 <span class="tab-count">'+pending+'</span></button><button class="tab '+(ui.verifyTab==='data'?'active':'')+'" data-action="verify-tab" data-value="data">数据 <span class="tab-count">22</span></button><button class="tab '+(ui.verifyTab==='issues'?'active':'')+'" data-action="verify-tab" data-value="issues">问题清单 <span class="tab-count">'+batchIssues(39).length+'</span></button></div><div style="padding:14px">'+(ui.verifyTab==='drafts'?draftPanel():ui.verifyTab==='data'?verifyData():verifyIssues())+'</div></div>';
+}
+function pageArchive(){
+ const logs=state.importLogs;
+ return '<section class="card"><div class="card-head"><div><div class="card-title">入库记录</div><div class="card-sub">正式写入后保留批次、业务键、目标和差异说明</div></div></div><div class="card-body">'+(logs.length?table(['时间','批次','动作','目标表','业务键','写入行数','差异说明'],logs.map(l=>'<tr><td>'+l.time+'</td><td>#'+l.batchId+'</td><td>'+badge(l.action,'green')+'</td><td><b>'+l.target+'</b></td><td>'+l.bizKey+'</td><td>'+l.written+'</td><td>'+l.diff+'</td></tr>')):'<div class="empty"><div class="empty-icon">库</div>当前演示批次尚未入库<br><button class="btn primary" style="margin-top:12px" data-action="go-verify">前往补齐与确认</button></div>')+'</div></section>';
+}
+function pageMaster(){
+ const rows=Array.from({length:8},(_,i)=>['7100-LY02-P-'+String(i+1).padStart(3,'0'),'900'+(1000+i),'离心泵 '+(i+1)+'#','P-'+(101+i),'7100-LY02','动设备','在用',i%3===0?'A':'B']);
+ return '<section class="card"><div class="card-head"><div class="toolbar"><input class="input" placeholder="设备编码 / 设备名称"><input class="input" placeholder="设备位号"><select class="select"><option>全部专业</option><option>动设备</option><option>静设备</option></select><button class="btn primary" data-action="demo-search">查询</button></div><span class="tag blue">正式主数据 197,061 条</span></div><div class="card-body">'+table(['设备编码','ERP设备编码','设备名称','设备位号','功能位置编码','专业','状态','等级'],rows.map(r=>'<tr>'+r.map((c,i)=>'<td>'+(i===0?'<b>'+c+'</b>':i===7?badge(c,c==='A'?'red':'blue'):c)+'</td>').join('')+'</tr>'))+'</div></section>';
+}
+function pageStdlib(){
+ const desc={'序号':'数据顺序号','工单编码':'维修工单唯一编号','工单类型':'日常维修、抢修等业务类型','作业类型':'动火、高处等特殊作业类型','专业':'工单所属专业','工单描述':'维修内容简要说明','设备编码':'关联设备主数据','装置编码':'所属装置','工单状态':'执行生命周期状态','计划开始日期':'计划开始日期','实际完成日期':'实际完成日期'};
+ const types=['integer','text','dictionary','dictionary','dictionary','text','code','code','dictionary','date','date'];
+ return '<div class="grid-2" style="grid-template-columns:280px 1fr"><section class="card"><div class="card-head"><div class="card-title">模板清单</div></div><div class="card-body"><div class="draft-item" style="border-color:#91caff;background:#f5faff"><div class="draft-info"><div class="draft-name">TMP-WO-01</div><div class="draft-meta">工单台账初始化模板<br>11个字段 · 24条字典</div></div></div><div class="draft-item"><div class="draft-info"><div class="draft-name">SBZSJ-02</div><div class="draft-meta">设备主数据初始化模板<br>38个字段 · 265条字典</div></div></div><div class="draft-item"><div class="draft-info"><div class="draft-name">TMP-VALVE-01</div><div class="draft-meta">阀门台账初始化模板<br>25个字段 · 23条字典</div></div></div></div></section><section class="card"><div class="card-head"><div><div class="card-title">TMP-WO-01 字段定义</div><div class="card-sub">字段顺序与当前规则库一致</div></div></div>'+table(['序号','字段名','类型','必填','长度','业务说明'],C.headers.map((h,i)=>'<tr><td>'+(i+1)+'</td><td><b>'+h+'</b></td><td>'+badge(types[i],'blue')+'</td><td>'+([1,2,4,6].includes(i)?badge('是','red'):'否')+'</td><td>'+[10,50,100,100,50,500,50,50,50,19,19][i]+'</td><td>'+desc[h]+'</td></tr>'))+'</section></div>';
+}
+function pageRules(){
+ const cards=[['必填校验','工单编码、专业、设备编码不能为空'],['类型与长度','integer / date / dictionary / code'],['字典校验','工单状态、工单类型和专业使用标准字典'],['日期逻辑','计划开始日期使用YYYY-MM-DD格式'],['跨字段条件','ERP设备编码与设备编码联动'],['关联校验','设备编码关联设备主数据'],['组合唯一','按模板业务键识别重复数据'],['问题分级','错误需修正，警告供业务复核']];
+ return '<div class="alert">规则引擎先检查表头，再逐行校验。字段修正只更新行JSON，点击“重新校验”后重新计算问题。</div><div class="rule-grid">'+cards.map((r,i)=>'<div class="rule-card"><div class="rule-name">'+r[0]+'</div><div class="rule-desc">'+r[1]+'</div><div style="margin-top:10px">'+badge('启用','green')+'</div></div>').join('')+'</div><section class="card" style="margin-top:14px"><div class="card-head"><div class="card-title">工单状态字典</div><button class="btn sm" data-action="demo-search">新增字典值</button></div>'+table(['字段名','允许值','说明','状态'],C.statuses.map((s,i)=>'<tr><td>工单状态</td><td><b>'+s+'</b></td><td>'+['尚未开始执行','正在维修执行','维修工作完成','工单关闭归档','工单取消'][i]+'</td><td>'+badge('启用','green')+'</td></tr>'))+'</section>';
+}
+function pageKnow(){return '<section class="card"><div class="empty"><div class="empty-icon">知</div><h3>知识沉淀（规划）</h3><p>后续将沉淀缺陷、检修和RCA案例，并与设备编码、工单和模板字段关联。</p><span class="tag">不在本次核心演示链路内</span></div></section>'}
+function pageLogs(){return '<section class="card"><div class="card-head"><div class="card-title">批次运行轨迹</div><button class="btn" data-action="demo-search">刷新</button></div><div class="card-body"><div class="timeline">'+state.activity.map(a=>'<div class="timeline-item"><div>'+a.text+'</div><div class="timeline-time">2026-11-27 '+a.time+'</div></div>').join('')+'</div></div></section>'}
+const pages={cockpit:pageCockpit,flow:pageFlow,extract:pageExtract,pool:pagePool,master:pageMaster,verify:pageVerify,archive:pageArchive,stdlib:pageStdlib,rules:pageRules,know:pageKnow,logs:pageLogs};
+function render(){
+ document.getElementById('nav').innerHTML=menuGroups.map(g=>'<div class="nav-group">'+g.label+'</div>'+g.items.map(item=>'<button class="nav-item '+(ui.page===item[0]?'active':'')+'" data-page="'+item[0]+'"><span class="nav-icon">'+item[2]+'</span><span class="nav-label">'+item[1]+'</span>'+(item[0]==='verify'&&state.drafts.some(d=>d.status==='pending')?'<span class="nav-badge">1</span>':'')+'</button>').join('')).join('');
+ document.getElementById('page-title').textContent=titles[ui.page][0];document.getElementById('page-subtitle').textContent=titles[ui.page][1];
+ const shown=ui.page==='pool'?poolBatch():null;
+ document.getElementById('batch-tag').textContent='当前批次 '+(shown?shown.batchNo+' · '+shown.totalRows+'行':'#'+activeBatch().id+' · '+activeBatch().totalRows+'行');
+ content.innerHTML=pages[ui.page]();document.getElementById('agent').classList.toggle('open',ui.agentOpen);
+ if(ui.modal&&ui.modal.type==='upload')document.getElementById('modal').innerHTML=uploadPanel();
+}
+function openModal(html,small=false){const mask=document.getElementById('modal-mask');const modal=document.getElementById('modal');modal.className='modal'+(small?' small':'');modal.innerHTML=html;mask.classList.add('open')}
+function closeModal(){document.getElementById('modal-mask').classList.remove('open');ui.modal=null}
+function viewDraft(id){
+ const d=state.drafts.find(item=>item.id===Number(id));if(!d)return;ui.modal={type:'draft',id:d.id};
+ const attrs=[['原始表头','sourceHeader'],['字段名','name'],['类型','dataType'],['必填','required'],['长度','maxLength']];
+ const transposed=attrs.map(([label,key])=>'<tr><td>'+label+'</td>'+d.fields.map((f,i)=>'<td>'+((key==='name'||key==='maxLength')?'<input data-draft-field="'+i+'" data-prop="'+key+'" value="'+f[key]+'">':'<span>'+(key==='required'?(f[key]?'是':'否'):f[key])+'</span>')+'</td>').join('')+'</tr>').join('');
+ const rules=[['字段','field'],['规则类型','ruleType'],['参数','param'],['严重程度','severity'],['提示','message']].map(([label,key])=>'<tr><td>'+label+'</td>'+d.rules.map((r,i)=>'<td><input data-draft-rule="'+i+'" data-prop="'+key+'" value="'+esc(r[key])+'"></td>').join('')+'</tr>').join('');
+ openModal('<div class="modal-head"><div><div class="modal-title">查看 / 修改模板草案</div><div class="card-sub">'+d.code+' · 支持弹窗右下角拖拽调整大小</div></div><button class="modal-close" data-action="close-modal">×</button></div><div class="modal-body"><div class="grid-even"><input class="input" value="'+d.name+'" data-draft-meta="name"><input class="input" value="'+d.category+'" data-draft-meta="category"></div><div class="alert" style="margin-top:14px">字段表已转置为“属性为行、字段为列”；字段名和长度可直接编辑，内容居中。</div><h4>字段定义</h4>'+table(['属性'].concat(d.fields.map((f,i)=>(i+1)+'. '+f.sourceHeader)),[transposed],'transpose')+'<h4>规则定义</h4>'+table(['属性'].concat(d.rules.map((r,i)=>(i+1)+'. '+r.field)),[rules],'transpose')+'</div><div class="modal-foot"><button class="btn" data-action="close-modal">取消</button><button class="btn primary" data-action="save-draft" data-id="'+d.id+'">保存修改</button></div>');
+}
+function fixModal(rowId,field){
+ const row=state.rows.find(r=>r.id===Number(rowId));if(!row)return;ui.modal={type:'fix',rowId:row.id,field:field||'设备编码'};
+ const fields=field?[field]:(row.data['工单编码']!==undefined?['工单编码','设备编码','工单状态','计划开始日期']:Object.keys(row.data).filter(name=>name!=='序号').slice(0,4));
+ openModal('<div class="modal-head"><div class="modal-title">字段修正 · 原行 '+row.rowNo+'</div><button class="modal-close" data-action="close-modal">×</button></div><div class="modal-body"><div class="alert warning">修改后自动重新校验。原始行号和修改前问题仍可在演示轨迹中追踪。</div>'+fields.map(f=>'<div style="margin-bottom:14px"><label style="display:block;margin-bottom:6px">'+f+'</label><input class="input" style="width:100%" id="fix-'+f+'" data-fix-field="'+f+'" value="'+esc(row.data[f])+'"></div>').join('')+'</div><div class="modal-foot"><button class="btn" data-action="close-modal">取消</button><button class="btn primary" data-action="save-fix">保存并复验</button></div>',true);
+}
+function startUpload(){
+ if(ui.upload.running)return;clearInterval(ui.uploadTimer);state.uploadResults=[];
+ ui.upload={running:true,done:0,total:3,file:'设备主数据_ERP导出格式.xlsx',phase:'上传',uploadPct:0,elapsed:0};
+ let fileIndex=0,phaseIndex=0;const files=[{file:'设备主数据_ERP导出格式.xlsx',kind:'Excel',phases:['上传','Excel解析匹配'],result:'未匹配模板 · 已生成草案',note:'TMP-ERP-01待确认'},{file:'维修工单截图.png',kind:'图片',phases:['上传','附件归档','图片识别','入池校验'],result:'识别22行 · 11个字段',note:'置信度0.96 · 4个问题'},{file:'离心泵设备说明书.pdf',kind:'PDF',phases:['上传','附件归档','PDF识别','入池校验'],result:'识别1条设备记录',note:'原始附件已保留'}];
+ ui.uploadTimer=setInterval(()=>{
+   ui.upload.elapsed++;
+   if(ui.upload.phase==='上传'&&ui.upload.uploadPct<100)ui.upload.uploadPct=Math.min(100,ui.upload.uploadPct+20);
+   else if(phaseIndex<files[fileIndex].phases.length-1){phaseIndex++;ui.upload.phase=files[fileIndex].phases[phaseIndex];}
+   else{state.uploadResults.push({file:files[fileIndex].file,kind:files[fileIndex].kind,result:files[fileIndex].result,note:files[fileIndex].note});ui.upload.done++;fileIndex++;phaseIndex=0;if(fileIndex>=files.length){clearInterval(ui.uploadTimer);ui.upload.running=false;ui.upload.file='3个文件处理完成';ui.upload.phase='识别、匹配与校验已完成';ui.upload.uploadPct=100;state.activity.unshift({time:'11:29:30',text:'3个演示文件处理完成：1个草案、22行图片数据、1条PDF记录'});toast('演示上传完成');render();return;}ui.upload.file=files[fileIndex].file;ui.upload.phase='上传';ui.upload.uploadPct=0;}
+   render();
+ },450);render();
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('button');if(!button)return;
+ if(button.dataset.page){closeModal();ui.page=button.dataset.page;if(ui.page==='pool'&&button.dataset.batch){const b=state.batches.find(x=>x.id===Number(button.dataset.batch));if(b){ui.poolTemplate=b.templateCode;ui.poolBatchId=b.id;ui.poolPage=1}}if(ui.page==='verify'&&state.drafts.some(d=>d.status==='pending'))ui.verifyTab='drafts';render();return}
+ const action=button.dataset.action;if(!action)return;
+ if(action==='reset'){clearInterval(ui.uploadTimer);state=C.createInitialState();ui.page='cockpit';ui.verifyTab='drafts';ui.poolPage=1;ui.poolKeyword='';ui.poolStatus='';ui.poolTemplate='TMP-WO-01';ui.poolBatchId=39;ui.poolTplKeyword='';ui.poolTplOpen=false;ui.upload={running:false,done:0,total:3,file:'',phase:'',uploadPct:0,elapsed:0};closeModal();toast('演示数据已重置');render()}
+ else if(action==='toggle-agent'){ui.agentOpen=!ui.agentOpen;render()}
+ else if(action==='open-upload')openUpload();
+ else if(action==='start-upload')startUpload();
+ else if(action==='verify-tab'){ui.verifyTab=button.dataset.value;render()}
+ else if(action==='view-draft')viewDraft(button.dataset.id);
+ else if(action==='close-modal')closeModal();
+ else if(action==='save-draft'){closeModal();toast('草案字段已保存');render()}
+ else if(action==='adopt-draft'){try{state=C.adoptDraft(state,Number(button.dataset.id));ui.verifyTab='data';toast('草案已采纳，新模板和38行批次已创建');render()}catch(e){toast(e.message)}}
+ else if(action==='dismiss-draft'){const d=state.drafts.find(x=>x.id===Number(button.dataset.id));d.status='dismissed';toast('草案已忽略');render()}
+ else if(action==='delete-draft'){state.drafts=state.drafts.filter(x=>x.id!==Number(button.dataset.id));toast('已处理草案已删除');render()}
+ else if(action==='pool-search'){ui.poolKeyword=document.getElementById('pool-keyword').value.trim();ui.poolStatus=document.getElementById('pool-status').value;ui.poolPage=1;render()}
+ else if(action==='pool-page'){ui.poolPage=Number(button.dataset.value);render()}
+ else if(action==='pick-template')pickTemplate(button.dataset.value);
+ else if(action==='pool-batch'){ui.poolBatchId=Number(button.dataset.value);ui.poolPage=1;ui.poolKeyword='';ui.poolStatus='';render()}
+ else if(action==='edit-row')fixModal(button.dataset.row);
+ else if(action==='fix-issue')fixModal(button.dataset.row,button.dataset.field);
+ else if(action==='save-fix'){const modal=ui.modal;const row=state.rows.find(r=>r.id===modal.rowId);const target=row?row.batchId:39;document.querySelectorAll('[data-fix-field]').forEach(input=>{state=C.fixField(state,modal.rowId,input.dataset.fixField,input.value)});state=C.validateBatch(state,target);closeModal();toast('已保存并复验：'+errorCount(target)+'个错误，'+warningCount(target)+'个警告');render()}
+ else if(action==='validate'){const target=ui.page==='pool'?(poolBatch()||{}).id:39;if(!target){toast('该模板下还没有批次');return}state=C.validateBatch(state,target);toast('校验完成：'+batchIssues(target).length+'个问题');render()}
+ else if(action==='promote'){try{state=C.promoteBatch(state,39);toast('22行数据已写入演示专表');ui.page='archive';render()}catch(e){toast(e.message);ui.verifyTab='issues';render()}}
+ else if(action==='go-verify'){ui.page='verify';ui.verifyTab=errorCount()?'issues':'data';render()}
+ else if(action==='agent-send'){const input=document.getElementById('agent-input');const q=input.value.trim();if(!q)return;const body=document.getElementById('agent-body');body.innerHTML+='<div class="message user">'+esc(q)+'</div><div class="message">当前批次22行，还有'+errorCount()+'个错误和'+warningCount()+'个警告。建议进入“补齐与确认 → 问题清单”逐项修正。</div>';input.value='';body.scrollTop=body.scrollHeight}
+ else if(action==='demo-search')toast('原型演示：该操作已响应');
+});
+document.addEventListener('input',event=>{
+ const input=event.target;
+ if(input.id==='tpl-input'){ui.poolTplKeyword=input.value;ui.poolTplOpen=true;ui.poolTplIndex=0;syncTplList();return}
+ if(input.dataset.draftField!==undefined){const d=state.drafts.find(x=>x.id===ui.modal?.id);const f=d.fields[Number(input.dataset.draftField)];f[input.dataset.prop]=input.dataset.prop==='maxLength'?Number(input.value):input.value}
+ if(input.dataset.draftRule!==undefined){const d=state.drafts.find(x=>x.id===ui.modal?.id);const r=d.rules[Number(input.dataset.draftRule)];r[input.dataset.prop]=input.value}
+ if(input.dataset.draftMeta){const d=state.drafts.find(x=>x.id===ui.modal?.id);d[input.dataset.draftMeta]=input.value}
+});
+document.getElementById('modal-mask').addEventListener('click',e=>{if(e.target.id==='modal-mask')closeModal()});
+document.addEventListener('mousedown',e=>{if(ui.poolTplOpen&&!e.target.closest('#tpl-combo')){ui.poolTplOpen=false;syncTplList()}});
+document.addEventListener('focus',e=>{if(e.target.id==='tpl-input'){ui.poolTplOpen=true;syncTplList()}},true);
+document.addEventListener('keydown',event=>{
+ const target=event.target;
+ if(target.id==='tpl-input'){
+  const list=tplMatches();
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();if(list.length){ui.poolTplIndex=(ui.poolTplIndex+(event.key==='ArrowDown'?1:-1)+list.length)%list.length;ui.poolTplOpen=true;syncTplList();const item=document.querySelector('.combo-option.hover');if(item)item.scrollIntoView({block:'nearest'})}}
+  else if(event.key==='Enter'){if(ui.poolTplOpen&&list[ui.poolTplIndex]){event.preventDefault();pickTemplate(list[ui.poolTplIndex].code)}}
+  else if(event.key==='Escape'){ui.poolTplOpen=false;syncTplList()}
+ }
+ if(target.id==='pool-keyword'&&event.key==='Enter')document.querySelector('[data-action="pool-search"]').click();
+});
+render();
+</script>
+</body>
+</html>

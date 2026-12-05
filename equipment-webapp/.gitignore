@@ -1,0 +1,45 @@
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Java / Maven
+backend/target/
+backend/target_old*/
+backend/*.log
+
+# Node / Vite
+**/node_modules/
+**/dist/
+
+# Local runtime data and generated artifacts
+backend/uploads/
+backend/reports/
+logs/
+output/
+backups/
+testdata/
+testpictur/
+scripts/testdata/
+**/.edge-profile/
+**/screenshots/
+**/.tx_export_tmp_*
+**/__pycache__/
+*.pyc
+
+# Local credentials and machine-specific settings
+backend/src/main/resources/agent-llm.properties
+backend/src/main/resources/application.yml
+backend/maven-settings*.xml
+scripts/gen_flange_testdata.py
+scripts/gen_test_data.py
+scripts/gen_unmatchable_testdata.py
+scripts/import_data.py
+scripts/import_rule_pack.py
+
+# Ad-hoc local diagnostics and generated business files
+backend/*.json
+backend/*.txt
+scripts/*.xlsx
+scripts/*.zip

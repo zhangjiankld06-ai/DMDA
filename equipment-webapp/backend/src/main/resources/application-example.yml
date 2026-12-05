@@ -1,0 +1,23 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: ${EQUIPMENT_DB_URL:jdbc:mysql://127.0.0.1:3306/equipment_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai}
+    username: ${EQUIPMENT_DB_USER:root}
+    password: ${EQUIPMENT_DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: false
+  servlet:
+    multipart:
+      max-file-size: 300MB
+      max-request-size: 320MB
+
+platform:
+  identity:
+    user-id: local-expert
+    display-name: 本地设备专家
+    roles: EXPERT
