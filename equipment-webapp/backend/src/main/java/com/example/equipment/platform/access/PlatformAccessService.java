@@ -17,12 +17,16 @@ public class PlatformAccessService {
     public static final String EQUIPMENT_READ = "EQUIPMENT_READ";
     public static final String READ_ALL = "READ_ALL";
     public static final String TEMPLATE_APPLY = "TEMPLATE_APPLY";
+    public static final String KNOWLEDGE_WRITE = "KNOWLEDGE_WRITE";
+    public static final String KNOWLEDGE_REVIEW = "KNOWLEDGE_REVIEW";
 
     private static final Set<String> EXPERT_PERMISSIONS = Set.of(
-            EQUIPMENT_READ, TEMPLATE_APPLY, "BATCH_PROMOTE", "PACKAGE_EXECUTE", "ROW_FIX",
+            EQUIPMENT_READ, TEMPLATE_APPLY, KNOWLEDGE_WRITE, KNOWLEDGE_REVIEW,
+            "BATCH_PROMOTE", "PACKAGE_EXECUTE", "ROW_FIX",
             "BATCH_VALIDATE", "REPORT_GENERATE", "TEMPLATE_PROPOSE");
     private static final Set<String> ADMIN_PERMISSIONS = Set.of(
-            EQUIPMENT_READ, READ_ALL, TEMPLATE_APPLY, "BATCH_PROMOTE", "PACKAGE_EXECUTE", "ROW_FIX",
+            EQUIPMENT_READ, READ_ALL, TEMPLATE_APPLY, KNOWLEDGE_WRITE, KNOWLEDGE_REVIEW,
+            "BATCH_PROMOTE", "PACKAGE_EXECUTE", "ROW_FIX",
             "BATCH_VALIDATE", "REPORT_GENERATE", "TEMPLATE_PROPOSE");
 
     private final PlatformIdentityProvider identityProvider;

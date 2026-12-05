@@ -84,7 +84,7 @@ def extract_pdf(path, max_pages=3, render_pages=False):
             pngs.append(out)
 
     full = "\n".join([t for t in texts if t])
-    res = {"pages": n}
+    res = {"pages": n, "page_texts": texts}
     if len(full) >= 20:
         res.update({"text": full, "engine": "pymupdf"})
     else:
@@ -96,11 +96,15 @@ def extract_pdf(path, max_pages=3, render_pages=False):
                 out = os.path.join(tempfile.gettempdir(), f"_pdfpage_{os.getpid()}_{i}.png")
                 pix.save(out)
                 pngs.append(out)
+        ocr_pages = []
         for p in pngs:
             lines = ocr_image(p)
+            page_text = "\n".join(lines) if lines else ""
+            ocr_pages.append(page_text)
             if lines:
                 ocr_lines.extend(lines)
-        res.update({"text": "\n".join(ocr_lines), "engine": "ocr" if ocr_lines else "none"})
+        res.update({"text": "\n".join(ocr_lines), "engine": "ocr" if ocr_lines else "none",
+                    "page_texts": ocr_pages})
     if pngs:
         res["pages_png"] = pngs
     return res
