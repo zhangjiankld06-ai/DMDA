@@ -19,7 +19,7 @@ public class EquipmentOverviewService {
 
     @Transactional(readOnly = true)
     public EquipmentOverviewResponse overview(Long equipmentId) {
-        accessService.requirePermission(PlatformAccessService.EQUIPMENT_READ);
+        accessService.requireEquipmentRead(equipmentId);
         Equipment equipment = equipmentRepository.findById(equipmentId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "设备不存在：" + equipmentId));

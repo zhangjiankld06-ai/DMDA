@@ -14,19 +14,19 @@ public final class AgentToolPolicy {
         return switch (name) {
             case "list_packages" -> read(name, "列出最近的压缩包导入包", Map.of());
             case "execute_package" -> write(name, "执行压缩包处理并写入数据池", "PACKAGE_EXECUTE",
-                    "EXPLICIT_CONFIRM", Map.of("packageId", type("integer")));
+                    "SERVER_PENDING_ACTION", Map.of("packageId", type("integer")));
             case "list_batches" -> read(name, "列出最近导入批次", Map.of());
             case "validate_batch" -> write(name, "执行批次规则校验并保存问题明细", "BATCH_VALIDATE",
-                    "DIRECT_COMMAND", Map.of("batchId", type("integer")));
+                    "SERVER_PENDING_ACTION", Map.of("batchId", type("integer")));
             case "list_issues" -> read(name, "查看批次问题明细", Map.of(
                     "batchId", type("integer"), "severity", type("string"), "limit", type("integer")));
             case "generate_report" -> write(name, "生成并保存批次 Excel 校验报告", "REPORT_GENERATE",
-                    "DIRECT_COMMAND", Map.of("batchId", type("integer")));
-            case "fix_row" -> write(name, "修正并保存数据池行字段", "ROW_FIX", "DIRECT_COMMAND", Map.of(
+                    "SERVER_PENDING_ACTION", Map.of("batchId", type("integer")));
+            case "fix_row" -> write(name, "修正并保存数据池行字段", "ROW_FIX", "SERVER_PENDING_ACTION", Map.of(
                     "batchId", type("integer"), "rowNo", type("integer"),
                     "field", type("string"), "value", type("string")));
             case "promote_batch" -> write(name, "将批次数据正式写入台账", "BATCH_PROMOTE",
-                    "EXPLICIT_CONFIRM", Map.of("batchId", type("integer")));
+                    "SERVER_PENDING_ACTION", Map.of("batchId", type("integer")));
             case "query_equipments" -> read(name, "按条件查询设备主数据", Map.of(
                     "keyword", type("string"), "specialty", type("string"),
                     "status", type("string"), "grade", type("string")));
@@ -36,14 +36,14 @@ public final class AgentToolPolicy {
             case "list_rules" -> read(name, "查看模板规则包摘要", Map.of(
                     "templateCode", type("string")));
             case "propose_template_patch" -> write(name, "暂存服务端模板修改方案供后续确认",
-                    "TEMPLATE_PROPOSE", "DIRECT_COMMAND", Map.of("changes", Map.of(
+                    "TEMPLATE_PROPOSE", "SERVER_PROPOSAL", Map.of("changes", Map.of(
                             "type", "array", "items", Map.of("type", "object"))));
             default -> throw new IllegalArgumentException("未知智能体工具：" + name);
         };
     }
 
     private static AgentToolSpec read(String name, String purpose, Map<String, Object> properties) {
-        return spec(name, purpose, false, "READ", "NONE", properties);
+        return spec(name, purpose, false, "READ_ALL", "NONE", properties);
     }
 
     private static AgentToolSpec write(String name, String purpose, String permission,

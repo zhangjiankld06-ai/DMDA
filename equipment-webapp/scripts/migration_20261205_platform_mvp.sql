@@ -22,6 +22,24 @@ CREATE TABLE IF NOT EXISTS platform_audit_log (
   KEY idx_platform_audit_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='平台统一审计日志';
 
+CREATE TABLE IF NOT EXISTS agent_pending_action (
+  id VARCHAR(36) NOT NULL COMMENT 'UUID',
+  session_id VARCHAR(64) NOT NULL,
+  user_id VARCHAR(64) NOT NULL COMMENT '创建操作的服务端用户',
+  tool_name VARCHAR(64) NOT NULL,
+  args_json TEXT NOT NULL COMMENT '规范化工具参数JSON',
+  args_hash CHAR(64) NOT NULL COMMENT '参数JSON的SHA-256',
+  summary VARCHAR(500) NOT NULL COMMENT '人类可读操作摘要',
+  status VARCHAR(32) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/CONSUMED/CANCELLED/EXPIRED',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at DATETIME NOT NULL,
+  consumed_at DATETIME,
+  PRIMARY KEY (id),
+  KEY idx_pending_action_session (session_id, status),
+  KEY idx_pending_action_user (user_id, status),
+  KEY idx_pending_action_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='智能体一次性待执行操作';
+
 CREATE TABLE IF NOT EXISTS equipment_external_mapping (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   equipment_id BIGINT NOT NULL COMMENT '平台内部设备ID',
@@ -32,7 +50,8 @@ CREATE TABLE IF NOT EXISTS equipment_external_mapping (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_equipment_external_mapping (source_system, external_equipment_code),
-  KEY idx_equipment_mapping_equipment (equipment_id)
+  KEY idx_equipment_mapping_equipment (equipment_id),
+  CONSTRAINT fk_equipment_mapping_equipment FOREIGN KEY (equipment_id) REFERENCES equipment (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='设备外部编码映射';
 
 CREATE TABLE IF NOT EXISTS knowledge_document (
@@ -54,7 +73,9 @@ CREATE TABLE IF NOT EXISTS knowledge_document (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_knowledge_document_equipment (equipment_id, review_status),
-  KEY idx_knowledge_document_attachment (attachment_id)
+  KEY idx_knowledge_document_attachment (attachment_id),
+  CONSTRAINT fk_knowledge_document_attachment FOREIGN KEY (attachment_id) REFERENCES attachment (id),
+  CONSTRAINT fk_knowledge_document_equipment FOREIGN KEY (equipment_id) REFERENCES equipment (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='知识文档';
 
 CREATE TABLE IF NOT EXISTS knowledge_chunk (
@@ -72,31 +93,6 @@ CREATE TABLE IF NOT EXISTS knowledge_chunk (
   CONSTRAINT fk_knowledge_chunk_document FOREIGN KEY (document_id) REFERENCES knowledge_document (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='知识原文分段';
 
-CREATE TABLE IF NOT EXISTS knowledge_case (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY,
-  equipment_type VARCHAR(64),
-  equipment_id BIGINT,
-  title VARCHAR(255) NOT NULL,
-  symptom TEXT COMMENT '异常现象',
-  fault_part VARCHAR(255) COMMENT '故障部位',
-  cause TEXT COMMENT '故障原因',
-  inspection_process TEXT COMMENT '检查过程',
-  action TEXT COMMENT '处置措施',
-  repair_result TEXT COMMENT '维修结果',
-  permission_scope VARCHAR(255) COMMENT '案例检索权限范围',
-  source_document_id BIGINT,
-  source_anomaly_id BIGINT,
-  source_draft_id BIGINT,
-  review_status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
-  reviewer_id VARCHAR(64),
-  reviewed_at DATETIME,
-  created_by VARCHAR(64),
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_knowledge_case_equipment (equipment_id, review_status),
-  KEY idx_knowledge_case_document (source_document_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='设备历史缺陷与检修案例';
-
 CREATE TABLE IF NOT EXISTS anomaly_event (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   event_no VARCHAR(64) NOT NULL COMMENT '异常事件编号',
@@ -109,7 +105,8 @@ CREATE TABLE IF NOT EXISTS anomaly_event (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_anomaly_event_no (event_no),
   KEY idx_anomaly_event_equipment (equipment_id, id),
-  KEY idx_anomaly_event_status (status, id)
+  KEY idx_anomaly_event_status (status, id),
+  CONSTRAINT fk_anomaly_event_equipment FOREIGN KEY (equipment_id) REFERENCES equipment (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='异常事件';
 
 CREATE TABLE IF NOT EXISTS analysis_report (
@@ -141,7 +138,8 @@ CREATE TABLE IF NOT EXISTS repair_advice (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_repair_advice_version (analysis_id, version),
   KEY idx_repair_advice_analysis (analysis_id, id),
-  KEY idx_repair_advice_review (review_status, id)
+  KEY idx_repair_advice_review (review_status, id),
+  CONSTRAINT fk_repair_advice_analysis FOREIGN KEY (analysis_id) REFERENCES analysis_report (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='带引用的检修建议';
 
 CREATE TABLE IF NOT EXISTS review_task (
@@ -179,3 +177,31 @@ CREATE TABLE IF NOT EXISTS business_draft (
   KEY idx_business_draft_status (status, id),
   CONSTRAINT fk_business_draft_advice FOREIGN KEY (advice_id) REFERENCES repair_advice (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='平台内部业务草稿';
+
+CREATE TABLE IF NOT EXISTS knowledge_case (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  equipment_type VARCHAR(64),
+  equipment_id BIGINT,
+  title VARCHAR(255) NOT NULL,
+  symptom TEXT COMMENT '异常现象',
+  fault_part VARCHAR(255) COMMENT '故障部位',
+  cause TEXT COMMENT '故障原因',
+  inspection_process TEXT COMMENT '检查过程',
+  action TEXT COMMENT '处置措施',
+  repair_result TEXT COMMENT '维修结果',
+  permission_scope VARCHAR(255) COMMENT '案例检索权限范围',
+  source_document_id BIGINT,
+  source_anomaly_id BIGINT,
+  source_draft_id BIGINT,
+  review_status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+  reviewer_id VARCHAR(64),
+  reviewed_at DATETIME,
+  created_by VARCHAR(64),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_knowledge_case_equipment (equipment_id, review_status),
+  KEY idx_knowledge_case_document (source_document_id),
+  CONSTRAINT fk_knowledge_case_document FOREIGN KEY (source_document_id) REFERENCES knowledge_document (id),
+  CONSTRAINT fk_knowledge_case_anomaly FOREIGN KEY (source_anomaly_id) REFERENCES anomaly_event (id),
+  CONSTRAINT fk_knowledge_case_draft FOREIGN KEY (source_draft_id) REFERENCES business_draft (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='设备历史缺陷与检修案例';

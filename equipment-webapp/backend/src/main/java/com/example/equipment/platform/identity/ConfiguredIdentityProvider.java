@@ -15,7 +15,12 @@ public class ConfiguredIdentityProvider implements PlatformIdentityProvider {
     private final PlatformUser currentUser;
 
     public ConfiguredIdentityProvider(String userId, String displayName, Set<String> roles) {
-        this.currentUser = new PlatformUser(userId, displayName, roles);
+        this(userId, displayName, roles, Set.of());
+    }
+
+    public ConfiguredIdentityProvider(String userId, String displayName, Set<String> roles,
+                                      Set<Long> equipmentIds) {
+        this.currentUser = new PlatformUser(userId, displayName, roles, equipmentIds);
     }
 
     @Autowired
@@ -23,8 +28,10 @@ public class ConfiguredIdentityProvider implements PlatformIdentityProvider {
             @Value("${platform.identity.user-id:}") String userId,
             @Value("${platform.identity.display-name:}") String displayName,
             @Value("${platform.identity.roles:}") String roles,
+            @Value("${platform.identity.equipment-ids:}") String equipmentIds,
             @Value("${platform.identity.dev-enabled:false}") boolean devEnabled) {
-        this.currentUser = configuredUser(userId, displayName, parseRoles(roles), devEnabled);
+        this.currentUser = configuredUser(userId, displayName, parseRoles(roles),
+                parseEquipmentIds(equipmentIds), devEnabled);
     }
 
     @Override
@@ -32,17 +39,25 @@ public class ConfiguredIdentityProvider implements PlatformIdentityProvider {
         return currentUser;
     }
 
-    private static PlatformUser configuredUser(String userId, String displayName,
-                                                Set<String> roles, boolean devEnabled) {
+    private static PlatformUser configuredUser(String userId, String displayName, Set<String> roles,
+                                                Set<Long> equipmentIds, boolean devEnabled) {
         if (devEnabled) {
             return new PlatformUser(
                     userId == null || userId.isBlank() ? "local-expert" : userId,
                     displayName == null || displayName.isBlank() ? "本地开发专家（仅开发）" : displayName,
-                    roles.isEmpty() ? Set.of("EXPERT") : roles);
+                    roles.isEmpty() ? Set.of("EXPERT") : roles, equipmentIds);
         }
         if (userId == null || userId.isBlank()) return null;
         return new PlatformUser(userId,
-                displayName == null || displayName.isBlank() ? userId : displayName, roles);
+                displayName == null || displayName.isBlank() ? userId : displayName, roles, equipmentIds);
+    }
+
+    private static Set<Long> parseEquipmentIds(String equipmentIds) {
+        return Arrays.stream((equipmentIds == null ? "" : equipmentIds).split(","))
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .map(Long::valueOf)
+                .collect(Collectors.toSet());
     }
 
     private static Set<String> parseRoles(String roles) {

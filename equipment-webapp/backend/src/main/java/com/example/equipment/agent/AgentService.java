@@ -5,6 +5,8 @@ import com.example.equipment.ledger.entity.*;
 import com.example.equipment.ledger.repository.AgentMessageRepository;
 import com.example.equipment.ledger.repository.AgentSessionRepository;
 import com.example.equipment.ledger.service.LedgerService;
+import com.example.equipment.platform.audit.PlatformAuditService;
+import com.example.equipment.platform.identity.PlatformUser;
 import com.example.equipment.repository.EquipmentRepository;
 import com.example.equipment.service.EquipmentService;
 import com.example.equipment.service.StatsService;
@@ -12,7 +14,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -39,6 +44,8 @@ public class AgentService {
     private final com.example.equipment.packageimport.service.PackageService packageService;
     private final AgentTemplateProposalService templateProposalService;
     private final AgentToolExecutionGuard executionGuard;
+    private final AgentPendingActionService pendingActionService;
+    private final PlatformAuditService auditService;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Value("${agent.llm.max-rounds:6}")
@@ -46,6 +53,7 @@ public class AgentService {
 
     /** 工具定义：名称 → (schema, 执行函数) */
     private record ToolDef(Map<String, Object> schema, Function<Map<String, Object>, String> fn) {}
+    private record ToolExecution(String message, AgentPendingAction pendingAction) {}
 
     private Map<String, ToolDef> tools;
 
@@ -137,7 +145,8 @@ public class AgentService {
                         if (args.get("templateCode") == null && session.getCurrentTemplateCode() != null) {
                             args.put("templateCode", session.getCurrentTemplateCode());
                         }
-                        String result = execute(name, args, session, userMessage);
+                        ToolExecution execution = execute(name, args, session);
+                        String result = execution.message();
 
                         Map<String, Object> trace = new LinkedHashMap<>();
                         trace.put("name", name);
@@ -150,6 +159,16 @@ public class AgentService {
                         toolMsg.put("tool_call_id", tc.get("id"));
                         toolMsg.put("content", result);
                         messages.add(toolMsg);
+                        if (execution.pendingAction() != null) {
+                            String pendingReply = "写操作已暂存，请在有效期内通过待确认操作入口确认。";
+                            saveMessage(sessionId, "assistant", pendingReply, toJson(traces));
+                            res.put("reply", pendingReply);
+                            res.put("toolCalls", traces);
+                            res.put("pendingAction", pendingActionService.response(execution.pendingAction()));
+                            session = getOrCreateSession(sessionId);
+                            fillContext(res, session);
+                            return res;
+                        }
                     }
                     continue;
                 }
@@ -422,11 +441,15 @@ public class AgentService {
         return list;
     }
 
-    private String execute(String name, Map<String, Object> args, AgentSession session, String userMessage) {
+    private ToolExecution execute(String name, Map<String, Object> args, AgentSession session) {
         try {
-            executionGuard.authorize(name, userMessage);
+            AgentToolSpec spec = executionGuard.authorize(name);
             ToolDef def = tools().get(name);
             if (def == null) throw new IllegalArgumentException("未知智能体工具：" + name);
+            if (spec.write() && !"SERVER_PROPOSAL".equals(spec.confirmationPolicy())) {
+                AgentPendingAction pending = pendingActionService.createPending(session.getSessionId(), spec, args);
+                return new ToolExecution("写操作已暂存，等待确认：" + pending.getId(), pending);
+            }
             String result;
             if ("propose_template_patch".equals(name)) {
                 List<Map<String, Object>> changes = asList(args.get("changes"));
@@ -445,10 +468,67 @@ public class AgentService {
                 } catch (Exception ignored) {
                 }
             }
-            return result;
+            return new ToolExecution(result, null);
         } catch (Exception e) {
-            return "工具执行失败：" + e.getMessage();
+            auditService.auditFailure("agent", name + ".reject", "agent_tool", null,
+                    null, args, e.getMessage());
+            return new ToolExecution("工具执行失败：" + e.getMessage(), null);
         }
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public Map<String, Object> confirmPendingAction(String sessionId, String actionId) {
+        AgentPendingAction action = null;
+        String auditAction = "pending_action.confirm";
+        try {
+            PlatformUser user = executionGuard.requireAuthenticated();
+            action = pendingActionService.consume(sessionId, actionId, user.userId());
+            auditAction = action.getToolName() + ".execute";
+            AgentToolSpec spec = executionGuard.authorize(action.getToolName());
+            if ("SERVER_PROPOSAL".equals(spec.confirmationPolicy())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "模板方案必须使用模板确认入口");
+            }
+            Map<String, Object> args = pendingActionService.readArgs(action);
+            auditService.audit("agent", action.getToolName() + ".confirm", "pending_action", actionId,
+                    Map.of("status", "PENDING"), Map.of("status", "CONSUMED"), "CONFIRMED", null);
+            ToolDef def = tools().get(action.getToolName());
+            if (def == null) throw new IllegalStateException("待确认工具已不可用：" + action.getToolName());
+            String result = def.fn().apply(args);
+            boolean failed = isToolFailure(result);
+            if (failed) {
+                auditService.auditFailure("agent", action.getToolName() + ".execute", "pending_action",
+                        actionId, null, Map.of("result", result), result);
+            } else {
+                auditService.audit("agent", action.getToolName() + ".execute", "pending_action", actionId,
+                        null, Map.of("result", result), "SUCCESS", null);
+            }
+            return Map.of("actionId", actionId, "tool", action.getToolName(),
+                    "status", failed ? "FAILURE" : "SUCCESS", "result", result);
+        } catch (Exception e) {
+            auditService.auditFailure("agent", auditAction, "pending_action", actionId,
+                    null, null, e.getMessage());
+            throw e;
+        }
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public Map<String, Object> cancelPendingAction(String sessionId, String actionId) {
+        try {
+            PlatformUser user = executionGuard.requireAuthenticated();
+            AgentPendingAction action = pendingActionService.cancel(sessionId, actionId, user.userId());
+            return Map.of("actionId", actionId, "status", action.getStatus());
+        } catch (Exception e) {
+            auditService.auditFailure("agent", "pending_action.cancel", "pending_action", actionId,
+                    null, null, e.getMessage());
+            throw e;
+        }
+    }
+
+    private boolean isToolFailure(String result) {
+        if (result == null) return true;
+        return result.startsWith("执行失败：") || result.startsWith("校验失败：")
+                || result.startsWith("生成报告失败：") || result.startsWith("修正失败：")
+                || result.startsWith("入库失败：") || result.startsWith("工具执行失败：");
     }
 
     private Long batchId(Map<String, Object> args) {
@@ -482,21 +562,38 @@ public class AgentService {
     public Map<String, Object> proposeTemplatePatch(
             String sessionId, String templateCode, List<Map<String, Object>> changes) {
         executionGuard.requirePermission(AgentToolPolicy.of("propose_template_patch").permission());
-        return templateProposalService.proposeTemplatePatch(sessionId, templateCode, changes);
+        Map<String, Object> proposal = templateProposalService.proposeTemplatePatch(sessionId, templateCode, changes);
+        auditService.audit("agent", "propose_template_patch.submit", "template_proposal",
+                String.valueOf(proposal.get("proposalId")), null, proposal, "PENDING_CONFIRMATION", null);
+        return proposal;
     }
 
     /** 确认时从服务端会话取操作正文，忽略前端可能伪造的差异内容。 */
     public Map<String, Object> confirmTemplateProposal(String sessionId, String proposalId) {
         executionGuard.requirePermission(com.example.equipment.platform.access.PlatformAccessService.TEMPLATE_APPLY);
-        return templateProposalService.confirmTemplateProposal(sessionId, proposalId);
+        try {
+            Map<String, Object> applied = templateProposalService.confirmTemplateProposal(sessionId, proposalId);
+            auditService.audit("agent", "propose_template_patch.confirm", "template_proposal", proposalId,
+                    null, null, "CONFIRMED", null);
+            auditService.audit("agent", "propose_template_patch.execute", "template_proposal", proposalId,
+                    null, applied, "SUCCESS", null);
+            return applied;
+        } catch (Exception e) {
+            auditService.auditFailure("agent", "propose_template_patch.execute", "template_proposal",
+                    proposalId, null, null, e.getMessage());
+            throw e;
+        }
     }
 
     public Map<String, Object> cancelTemplateProposal(String sessionId, String proposalId) {
         return templateProposalService.cancelTemplateProposal(sessionId, proposalId);
     }
 
-    /** 新会话创建前作废旧会话方案，避免之后拿旧 proposalId 误写。 */
+    /** 新会话创建前作废旧会话的模板方案和通用待执行操作。 */
+    @Transactional
     public String newSession(String previousSessionId) {
+        PlatformUser user = executionGuard.requireAuthenticated();
+        pendingActionService.cancelAllForSession(previousSessionId, user.userId());
         return templateProposalService.newSession(previousSessionId);
     }
 
@@ -549,7 +646,7 @@ public class AgentService {
                 .append("工作准则：\n")
                 .append("1. 数据必须来自工具返回结果，严禁编造数字；工具没给的数据就说不知道。\n")
                 .append("2. 涉及批次操作时，如果用户没说批次，先调 list_batches 看最近的批次；有明确上下文就直接用。\n")
-                .append("3. promote_batch 是写库操作，必须用户明确说「确认入库/可以导入」之后才能调用，否则先汇报「将写入多少行、新增多少、更新多少」并请用户确认。\n")
+                .append("3. 业务写工具只会创建待确认操作，不会直接写入；实际执行必须由用户通过服务端确认入口按 actionId 完成，不能用自然语言确认代替。\n")
                 .append("4. 所有 49 类模板都能入库：设备主数据（SBZSJ-02）写入 equipment 主表，其余台账写入各自的专表（tpl_模板编码，如 tpl_ggjc_02）。\n")
                 .append("5. 校验发现问题时，先给统计（错误/警告/提示各多少），再列出最关键的几条（带行号和具体值）。\n")
                 .append("6. 规则包口径很严：字典值严格匹配（如设备状态是「投用」不是「在用」，重量单位是「KG/千克」不是「KG」），字段名带「（元）」「（年）」后缀也要精确匹配。遇到字典报错可以提示用户正确的字典值。\n")

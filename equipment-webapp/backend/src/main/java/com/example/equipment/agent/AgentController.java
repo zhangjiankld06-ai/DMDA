@@ -54,6 +54,16 @@ public class AgentController {
                 required(body, "sessionId"), required(body, "proposalId"));
     }
 
+    @PostMapping("/actions/confirm")
+    public Map<String, Object> confirmPendingAction(@RequestBody Map<String, Object> body) {
+        return agentService.confirmPendingAction(required(body, "sessionId"), required(body, "actionId"));
+    }
+
+    @PostMapping("/actions/cancel")
+    public Map<String, Object> cancelPendingAction(@RequestBody Map<String, Object> body) {
+        return agentService.cancelPendingAction(required(body, "sessionId"), required(body, "actionId"));
+    }
+
     /** 新建会话，并作废上一个会话尚未确认的模板方案。 */
     @PostMapping("/session")
     public Map<String, Object> newSession(@RequestBody(required = false) Map<String, Object> body) {

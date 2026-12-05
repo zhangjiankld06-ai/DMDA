@@ -36,10 +36,12 @@ public class PlatformAuditService {
     private void writeAudit(String module, String action, String targetType, String targetId,
                             Object before, Object after, String result, String error) {
         PlatformUser actor = identityProvider.currentUser();
+        boolean anonymous = actor == null || actor.userId() == null || actor.userId().isBlank()
+                || "anonymous".equalsIgnoreCase(actor.userId());
         PlatformAuditLog log = new PlatformAuditLog();
-        log.setActorId(actor.userId());
-        log.setActorName(actor.displayName());
-        log.setActorRolesJson(toJson(actor.roles()));
+        log.setActorId(anonymous ? "anonymous" : actor.userId());
+        log.setActorName(anonymous ? "anonymous/system" : actor.displayName());
+        log.setActorRolesJson(toJson(anonymous ? java.util.Set.of() : actor.roles()));
         log.setModule(module);
         log.setAction(action);
         log.setTargetType(targetType);

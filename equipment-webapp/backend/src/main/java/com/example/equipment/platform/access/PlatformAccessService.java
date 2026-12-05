@@ -15,24 +15,43 @@ import java.util.Set;
 public class PlatformAccessService {
 
     public static final String EQUIPMENT_READ = "EQUIPMENT_READ";
+    public static final String READ_ALL = "READ_ALL";
     public static final String TEMPLATE_APPLY = "TEMPLATE_APPLY";
 
     private static final Set<String> EXPERT_PERMISSIONS = Set.of(
             EQUIPMENT_READ, TEMPLATE_APPLY, "BATCH_PROMOTE", "PACKAGE_EXECUTE", "ROW_FIX",
             "BATCH_VALIDATE", "REPORT_GENERATE", "TEMPLATE_PROPOSE");
+    private static final Set<String> ADMIN_PERMISSIONS = Set.of(
+            EQUIPMENT_READ, READ_ALL, TEMPLATE_APPLY, "BATCH_PROMOTE", "PACKAGE_EXECUTE", "ROW_FIX",
+            "BATCH_VALIDATE", "REPORT_GENERATE", "TEMPLATE_PROPOSE");
 
     private final PlatformIdentityProvider identityProvider;
 
     public void requirePermission(String permission) {
+        PlatformUser user = requireAuthenticated();
+        boolean allowed = user.roles().stream().anyMatch(role ->
+                ("EXPERT".equals(role) && EXPERT_PERMISSIONS.contains(permission))
+                        || ("PLATFORM_ADMIN".equals(role) && ADMIN_PERMISSIONS.contains(permission)));
+        if (!allowed) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权限执行操作：" + permission);
+        }
+    }
+
+    public PlatformUser requireAuthenticated() {
         PlatformUser user = identityProvider.currentUser();
         if (user == null || user.userId() == null || user.userId().isBlank()
                 || "anonymous".equalsIgnoreCase(user.userId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权限：缺少有效的平台身份");
         }
-        boolean allowed = user.roles().stream().anyMatch(role ->
-                "EXPERT".equals(role) && EXPERT_PERMISSIONS.contains(permission));
-        if (!allowed) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权限执行操作：" + permission);
+        return user;
+    }
+
+    public void requireEquipmentRead(Long equipmentId) {
+        PlatformUser user = requireAuthenticated();
+        if (user.hasRole("PLATFORM_ADMIN")) return;
+        if (user.hasRole("EXPERT") && equipmentId != null && user.equipmentIds().contains(equipmentId)) {
+            return;
         }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权限读取设备：" + equipmentId);
     }
 }

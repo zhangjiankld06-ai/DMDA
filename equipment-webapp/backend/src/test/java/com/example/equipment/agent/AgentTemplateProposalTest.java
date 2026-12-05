@@ -7,6 +7,7 @@ import com.example.equipment.ledger.service.LedgerService;
 import com.example.equipment.ledger.service.TemplateMaintenanceService;
 import com.example.equipment.packageimport.service.PackageService;
 import com.example.equipment.platform.access.PlatformAccessService;
+import com.example.equipment.platform.audit.PlatformAuditService;
 import com.example.equipment.platform.identity.ConfiguredIdentityProvider;
 import com.example.equipment.repository.EquipmentRepository;
 import com.example.equipment.service.EquipmentService;
@@ -208,7 +209,8 @@ class AgentTemplateProposalTest {
                 mock(StatsService.class), mock(EquipmentRepository.class), sessionRepo,
                 mock(AgentMessageRepository.class), mock(PackageService.class), proposals,
                 new AgentToolExecutionGuard(new PlatformAccessService(new ConfiguredIdentityProvider(
-                        "expert-01", "设备专家", Set.of("EXPERT")))));
+                        "expert-01", "设备专家", Set.of("EXPERT")))),
+                mock(AgentPendingActionService.class), mock(PlatformAuditService.class));
     }
 
     private List<Map<String, Object>> patch(Long fieldId) {

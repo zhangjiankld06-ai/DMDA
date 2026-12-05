@@ -79,6 +79,22 @@ class PlatformAuditServiceTest {
         assertEquals("business rejected", captor.getAllValues().get(1).getError());
     }
 
+    @Test
+    void anonymousAuditUsesExplicitSystemActor() {
+        PlatformAuditService anonymousService = new PlatformAuditService(
+                () -> null, repository, new ObjectMapper(), requestContext);
+
+        anonymousService.auditFailure("agent", "promote_batch.reject", "agent_tool", null,
+                null, Map.of("batchId", 1), "无权限");
+
+        ArgumentCaptor<PlatformAuditLog> captor = ArgumentCaptor.forClass(PlatformAuditLog.class);
+        verify(repository).save(captor.capture());
+        assertEquals("anonymous", captor.getValue().getActorId());
+        assertEquals("anonymous/system", captor.getValue().getActorName());
+        assertEquals("[]", captor.getValue().getActorRolesJson());
+        assertEquals("FAILURE", captor.getValue().getResult());
+    }
+
     @RestController
     static class AuditTwiceController {
         private final PlatformAuditService auditService;
