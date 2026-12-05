@@ -3,9 +3,11 @@ package com.example.equipment.platform;
 import com.example.equipment.agent.AgentToolPolicy;
 import com.example.equipment.agent.AgentToolSpec;
 import com.example.equipment.entity.Equipment;
+import com.example.equipment.platform.access.PlatformAccessService;
 import com.example.equipment.platform.audit.PlatformAuditLog;
 import com.example.equipment.platform.audit.PlatformAuditLogRepository;
 import com.example.equipment.platform.audit.PlatformAuditService;
+import com.example.equipment.platform.audit.PlatformRequestContext;
 import com.example.equipment.platform.equipment.EquipmentExternalMapping;
 import com.example.equipment.platform.equipment.EquipmentExternalMappingRepository;
 import com.example.equipment.platform.equipment.EquipmentOverviewService;
@@ -17,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -45,13 +48,25 @@ class PlatformFoundationTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
-    void defaultIdentityIsExplicitlyForLocalDevelopment() {
+    void productionIdentityDefaultsToAnonymous() {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.register(ConfiguredIdentityProvider.class);
             context.refresh();
 
-            PlatformUser user = context.getBean(ConfiguredIdentityProvider.class).currentUser();
+            assertNull(context.getBean(ConfiguredIdentityProvider.class).currentUser());
+        }
+    }
 
+    @Test
+    void developmentIdentityRequiresExplicitOptIn() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource(
+                    "test", Map.of("platform.identity.dev-enabled", "true")));
+            context.register(ConfiguredIdentityProvider.class);
+            context.refresh();
+
+            PlatformUser user = context.getBean(ConfiguredIdentityProvider.class).currentUser();
+            assertNotNull(user);
             assertEquals("local-expert", user.userId());
             assertTrue(user.displayName().contains("开发"));
             assertEquals(Set.of("EXPERT"), user.roles());
@@ -64,7 +79,8 @@ class PlatformFoundationTest {
         ConfiguredIdentityProvider provider = new ConfiguredIdentityProvider(
                 "expert-01", "设备专家", Set.of("EXPERT"));
         PlatformAuditLogRepository repository = mock(PlatformAuditLogRepository.class);
-        PlatformAuditService service = new PlatformAuditService(provider, repository, mapper);
+        PlatformAuditService service = new PlatformAuditService(provider, repository, mapper,
+                new PlatformRequestContext());
 
         service.audit("knowledge", "publish", "document", "D-1",
                 Map.of("status", "REVIEWED"), Map.of("status", "PUBLISHED"), "SUCCESS", null);
@@ -90,23 +106,47 @@ class PlatformFoundationTest {
 
     @Test
     void writeAgentToolsRequireConfirmationAndReadOnlyToolsDoNot() {
-        Map<String, String> writePermissions = Map.of(
-                "promote_batch", "BATCH_PROMOTE",
-                "execute_package", "BATCH_WRITE",
-                "fix_row", "BATCH_WRITE");
-        writePermissions.forEach((name, permission) -> {
+        Map<String, String> confirmations = new LinkedHashMap<>();
+        confirmations.put("promote_batch", "EXPLICIT_CONFIRM");
+        confirmations.put("execute_package", "EXPLICIT_CONFIRM");
+        confirmations.put("fix_row", "DIRECT_COMMAND");
+        confirmations.put("validate_batch", "DIRECT_COMMAND");
+        confirmations.put("generate_report", "DIRECT_COMMAND");
+        confirmations.put("propose_template_patch", "DIRECT_COMMAND");
+        confirmations.forEach((name, confirmation) -> {
             AgentToolSpec spec = AgentToolPolicy.of(name);
-            assertTrue(spec.write(), name + " 必须声明为写工具");
-            assertEquals(permission, spec.permission());
-            assertEquals("EXPLICIT_CONFIRM", spec.confirmationPolicy());
+            assertTrue(spec.write(), name + " 必须声明为状态改变工具");
+            assertFalse(spec.permission().isBlank());
+            assertEquals(confirmation, spec.confirmationPolicy());
         });
 
-        for (String name : List.of("list_packages", "list_batches", "query_equipments", "get_stats")) {
+        for (String name : List.of("list_packages", "list_batches", "list_issues",
+                "query_equipments", "get_stats", "list_dict_values", "list_rules")) {
             AgentToolSpec spec = AgentToolPolicy.of(name);
             assertFalse(spec.write(), name + " 不应声明为写工具");
             assertEquals("READ", spec.permission());
             assertEquals("NONE", spec.confirmationPolicy());
         }
+        assertThrows(IllegalArgumentException.class, () -> AgentToolPolicy.of("unknown_write_tool"));
+    }
+
+    @Test
+    void everyAgentToolDeclaresPurposeInputSchemaAndAuditPolicy() {
+        List<String> names = List.of("list_packages", "execute_package", "list_batches", "validate_batch",
+                "list_issues", "generate_report", "fix_row", "promote_batch", "query_equipments",
+                "get_stats", "list_dict_values", "list_rules", "propose_template_patch");
+
+        for (String name : names) {
+            AgentToolSpec spec = AgentToolPolicy.of(name);
+            assertFalse(spec.purpose().isBlank(), name + " 缺少用途");
+            assertEquals("object", spec.inputSchema().get("type"), name + " 缺少对象输入结构");
+            assertTrue(spec.inputSchema().get("properties") instanceof Map, name + " 缺少输入属性");
+            assertEquals(spec.write() ? "SUCCESS_AND_FAILURE" : "READ_ONLY", spec.auditPolicy());
+        }
+        AgentToolSpec fix = AgentToolPolicy.of("fix_row");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> properties = (Map<String, Object>) fix.inputSchema().get("properties");
+        assertEquals(Set.of("batchId", "rowNo", "field", "value"), properties.keySet());
     }
 
     @Test
@@ -117,6 +157,9 @@ class PlatformFoundationTest {
         equipment.setId(7L);
         equipment.setEquipmentCode("P-101");
         equipment.setEquipmentName("原油泵");
+        equipment.setErpCode("SENSITIVE-ERP");
+        equipment.setCompanyCode("SENSITIVE-COMPANY");
+        equipment.setCostCenterCode("SENSITIVE-COST");
         EquipmentExternalMapping mapping = new EquipmentExternalMapping();
         mapping.setId(11L);
         mapping.setEquipmentId(7L);
@@ -126,30 +169,88 @@ class PlatformFoundationTest {
         mapping.setEnabled(true);
         when(equipmentRepository.findById(7L)).thenReturn(Optional.of(equipment));
         when(mappingRepository.findByEquipmentIdOrderByIdAsc(7L)).thenReturn(List.of(mapping));
-        EquipmentOverviewService service = new EquipmentOverviewService(equipmentRepository, mappingRepository);
+        EquipmentOverviewService service = overviewService(equipmentRepository, mappingRepository,
+                new PlatformUser("expert-01", "设备专家", Set.of("EXPERT")));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new PlatformEquipmentController(service)).build();
 
-        mvc.perform(get("/api/platform/equipment/7/overview"))
+        mvc.perform(get("/api/platform/equipment/7/overview")
+                        .header("X-User-Id", "attacker")
+                        .header("X-Roles", "VIEWER"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.equipment.id").value(7))
                 .andExpect(jsonPath("$.equipment.equipmentCode").value("P-101"))
+                .andExpect(jsonPath("$.equipment.equipmentName").value("原油泵"))
+                .andExpect(jsonPath("$.equipment.erpCode").doesNotExist())
+                .andExpect(jsonPath("$.equipment.companyCode").doesNotExist())
+                .andExpect(jsonPath("$.equipment.costCenterCode").doesNotExist())
                 .andExpect(jsonPath("$.externalMappings.length()").value(1))
                 .andExpect(jsonPath("$.externalMappings[0].sourceSystem").value("ERP"))
                 .andExpect(jsonPath("$.externalMappings[0].externalEquipmentCode").value("ERP-P-101"));
     }
 
     @Test
-    void overviewRejectsMissingEquipmentBeforeReadingMappings() {
+    void overviewReturnsNotFoundForMissingExpertEquipment() throws Exception {
         EquipmentRepository equipmentRepository = mock(EquipmentRepository.class);
         EquipmentExternalMappingRepository mappingRepository = mock(EquipmentExternalMappingRepository.class);
         when(equipmentRepository.findById(99L)).thenReturn(Optional.empty());
-        EquipmentOverviewService service = new EquipmentOverviewService(equipmentRepository, mappingRepository);
+        EquipmentOverviewService service = overviewService(equipmentRepository, mappingRepository,
+                new PlatformUser("expert-01", "设备专家", Set.of("EXPERT")));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PlatformEquipmentController(service)).build();
 
-        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> service.overview(99L));
+        mvc.perform(get("/api/platform/equipment/99/overview"))
+                .andExpect(status().isNotFound());
 
-        assertEquals("设备不存在：99", error.getMessage());
         verify(mappingRepository, never()).findByEquipmentIdOrderByIdAsc(any());
+    }
+
+    @Test
+    void overviewRejectsEmptyRolesEvenWithForgedExpertHeaders() throws Exception {
+        EquipmentRepository equipmentRepository = mock(EquipmentRepository.class);
+        EquipmentExternalMappingRepository mappingRepository = mock(EquipmentExternalMappingRepository.class);
+        EquipmentOverviewService service = overviewService(equipmentRepository, mappingRepository,
+                new PlatformUser("user-01", "无角色用户", Set.of()));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PlatformEquipmentController(service)).build();
+
+        mvc.perform(get("/api/platform/equipment/7/overview")
+                        .header("X-User-Id", "expert-01")
+                        .header("X-Roles", "EXPERT"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(equipmentRepository, mappingRepository);
+    }
+
+    @Test
+    void overviewRejectsAnonymousIdentity() throws Exception {
+        EquipmentRepository equipmentRepository = mock(EquipmentRepository.class);
+        EquipmentExternalMappingRepository mappingRepository = mock(EquipmentExternalMappingRepository.class);
+        EquipmentOverviewService service = overviewService(equipmentRepository, mappingRepository, null);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PlatformEquipmentController(service)).build();
+
+        mvc.perform(get("/api/platform/equipment/7/overview"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(equipmentRepository, mappingRepository);
+    }
+
+    @Test
+    void overviewRejectsMalformedEquipmentId() throws Exception {
+        EquipmentRepository equipmentRepository = mock(EquipmentRepository.class);
+        EquipmentExternalMappingRepository mappingRepository = mock(EquipmentExternalMappingRepository.class);
+        EquipmentOverviewService service = overviewService(equipmentRepository, mappingRepository,
+                new PlatformUser("expert-01", "设备专家", Set.of("EXPERT")));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PlatformEquipmentController(service)).build();
+
+        mvc.perform(get("/api/platform/equipment/not-a-number/overview"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(equipmentRepository, mappingRepository);
+    }
+
+    private EquipmentOverviewService overviewService(EquipmentRepository equipmentRepository,
+                                                      EquipmentExternalMappingRepository mappingRepository,
+                                                      PlatformUser user) {
+        return new EquipmentOverviewService(equipmentRepository, mappingRepository,
+                new PlatformAccessService(() -> user));
     }
 
     @Test
@@ -172,6 +273,26 @@ class PlatformFoundationTest {
                 "UNIQUE KEY uk_business_draft_advice (advice_id, advice_version)"));
         assertTrue(canonical(migration.get("business_draft")).contains(
                 "UNIQUE KEY uk_business_draft_idempotency (idempotency_key)"));
+        assertForeignKey(migration, "knowledge_chunk", "document_id", "knowledge_document");
+        assertForeignKey(migration, "analysis_report", "anomaly_id", "anomaly_event");
+        assertForeignKey(migration, "business_draft", "advice_id", "repair_advice");
+    }
+
+    private void assertForeignKey(Map<String, String> statements, String table, String column,
+                                  String referencedTable) {
+        String constraintName = switch (table) {
+            case "knowledge_chunk" -> "fk_knowledge_chunk_document";
+            case "analysis_report" -> "fk_analysis_report_anomaly";
+            case "business_draft" -> "fk_business_draft_advice";
+            default -> throw new IllegalArgumentException("未知测试表：" + table);
+        };
+        assertTrue(canonical(statements.get(table)).contains(
+                "CONSTRAINT " + constraintName + " FOREIGN KEY (" + column + ") REFERENCES "
+                        + referencedTable + " (id)"));
+        assertTrue(canonical(statements.get(table)).contains(column + " BIGINT"),
+                table + "." + column + " 必须为 BIGINT");
+        assertTrue(canonical(statements.get(referencedTable)).contains("id BIGINT"),
+                referencedTable + ".id 必须为 BIGINT");
     }
 
     private String script(String name) throws IOException {
@@ -217,9 +338,9 @@ class PlatformFoundationTest {
         tables.put("knowledge_chunk", Set.of("id", "document_id", "chunk_no", "content", "page_no",
                 "vector_ref", "metadata_json", "created_at"));
         tables.put("knowledge_case", Set.of("id", "equipment_type", "equipment_id", "title", "symptom",
-                "fault_part", "cause", "inspection_process", "action", "repair_result", "source_document_id",
-                "source_anomaly_id", "source_draft_id", "review_status", "reviewer_id", "reviewed_at",
-                "created_by", "created_at", "updated_at"));
+                "fault_part", "cause", "inspection_process", "action", "repair_result", "permission_scope",
+                "source_document_id", "source_anomaly_id", "source_draft_id", "review_status", "reviewer_id",
+                "reviewed_at", "created_by", "created_at", "updated_at"));
         tables.put("anomaly_event", Set.of("id", "event_no", "equipment_id", "description", "source",
                 "status", "created_by", "created_at", "updated_at"));
         tables.put("analysis_report", Set.of("id", "anomaly_id", "summary", "evidence_json",

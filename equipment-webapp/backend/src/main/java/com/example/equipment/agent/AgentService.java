@@ -38,6 +38,7 @@ public class AgentService {
     private final AgentMessageRepository messageRepo;
     private final com.example.equipment.packageimport.service.PackageService packageService;
     private final AgentTemplateProposalService templateProposalService;
+    private final AgentToolExecutionGuard executionGuard;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Value("${agent.llm.max-rounds:6}")
@@ -136,7 +137,7 @@ public class AgentService {
                         if (args.get("templateCode") == null && session.getCurrentTemplateCode() != null) {
                             args.put("templateCode", session.getCurrentTemplateCode());
                         }
-                        String result = execute(name, args, session);
+                        String result = execute(name, args, session, userMessage);
 
                         Map<String, Object> trace = new LinkedHashMap<>();
                         trace.put("name", name);
@@ -421,10 +422,11 @@ public class AgentService {
         return list;
     }
 
-    private String execute(String name, Map<String, Object> args, AgentSession session) {
-        ToolDef def = tools().get(name);
-        if (def == null) return "未知工具：" + name;
+    private String execute(String name, Map<String, Object> args, AgentSession session, String userMessage) {
         try {
+            executionGuard.authorize(name, userMessage);
+            ToolDef def = tools().get(name);
+            if (def == null) throw new IllegalArgumentException("未知智能体工具：" + name);
             String result;
             if ("propose_template_patch".equals(name)) {
                 List<Map<String, Object>> changes = asList(args.get("changes"));
@@ -479,11 +481,13 @@ public class AgentService {
     /** 只暂存服务端校验过的方案和原始操作，不执行模板写入。 */
     public Map<String, Object> proposeTemplatePatch(
             String sessionId, String templateCode, List<Map<String, Object>> changes) {
+        executionGuard.requirePermission(AgentToolPolicy.of("propose_template_patch").permission());
         return templateProposalService.proposeTemplatePatch(sessionId, templateCode, changes);
     }
 
     /** 确认时从服务端会话取操作正文，忽略前端可能伪造的差异内容。 */
     public Map<String, Object> confirmTemplateProposal(String sessionId, String proposalId) {
+        executionGuard.requirePermission(com.example.equipment.platform.access.PlatformAccessService.TEMPLATE_APPLY);
         return templateProposalService.confirmTemplateProposal(sessionId, proposalId);
     }
 

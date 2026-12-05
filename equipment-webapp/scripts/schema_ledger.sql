@@ -181,7 +181,8 @@ CREATE TABLE IF NOT EXISTS knowledge_chunk (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uk_knowledge_chunk_order (document_id, chunk_no),
   KEY idx_knowledge_chunk_document (document_id, page_no),
-  KEY idx_knowledge_chunk_vector (vector_ref)
+  KEY idx_knowledge_chunk_vector (vector_ref),
+  CONSTRAINT fk_knowledge_chunk_document FOREIGN KEY (document_id) REFERENCES knowledge_document (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='知识原文分段';
 
 -- 14. 设备历史缺陷与检修案例
@@ -196,6 +197,7 @@ CREATE TABLE IF NOT EXISTS knowledge_case (
   inspection_process TEXT COMMENT '检查过程',
   action TEXT COMMENT '处置措施',
   repair_result TEXT COMMENT '维修结果',
+  permission_scope VARCHAR(255) COMMENT '案例检索权限范围',
   source_document_id BIGINT,
   source_anomaly_id BIGINT,
   source_draft_id BIGINT,
@@ -238,7 +240,8 @@ CREATE TABLE IF NOT EXISTS analysis_report (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_analysis_report_anomaly (anomaly_id, id),
-  KEY idx_analysis_report_status (status, id)
+  KEY idx_analysis_report_status (status, id),
+  CONSTRAINT fk_analysis_report_anomaly FOREIGN KEY (anomaly_id) REFERENCES anomaly_event (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='异常分析报告';
 
 -- 17. 带引用的检修建议
@@ -292,5 +295,6 @@ CREATE TABLE IF NOT EXISTS business_draft (
   completed_at DATETIME,
   UNIQUE KEY uk_business_draft_advice (advice_id, advice_version),
   UNIQUE KEY uk_business_draft_idempotency (idempotency_key),
-  KEY idx_business_draft_status (status, id)
+  KEY idx_business_draft_status (status, id),
+  CONSTRAINT fk_business_draft_advice FOREIGN KEY (advice_id) REFERENCES repair_advice (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='平台内部业务草稿';

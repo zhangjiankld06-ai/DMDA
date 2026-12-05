@@ -1,6 +1,10 @@
 package com.example.equipment.agent;
 
-/** 智能体工具的确定性安全元数据。 */
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** 智能体工具的确定性安全元数据；未注册工具一律拒绝。 */
 public final class AgentToolPolicy {
 
     private AgentToolPolicy() {
@@ -8,10 +12,56 @@ public final class AgentToolPolicy {
 
     public static AgentToolSpec of(String name) {
         return switch (name) {
-            case "promote_batch" -> new AgentToolSpec(name, true, "BATCH_PROMOTE", "EXPLICIT_CONFIRM");
-            case "execute_package", "fix_row" ->
-                    new AgentToolSpec(name, true, "BATCH_WRITE", "EXPLICIT_CONFIRM");
-            default -> new AgentToolSpec(name, false, "READ", "NONE");
+            case "list_packages" -> read(name, "列出最近的压缩包导入包", Map.of());
+            case "execute_package" -> write(name, "执行压缩包处理并写入数据池", "PACKAGE_EXECUTE",
+                    "EXPLICIT_CONFIRM", Map.of("packageId", type("integer")));
+            case "list_batches" -> read(name, "列出最近导入批次", Map.of());
+            case "validate_batch" -> write(name, "执行批次规则校验并保存问题明细", "BATCH_VALIDATE",
+                    "DIRECT_COMMAND", Map.of("batchId", type("integer")));
+            case "list_issues" -> read(name, "查看批次问题明细", Map.of(
+                    "batchId", type("integer"), "severity", type("string"), "limit", type("integer")));
+            case "generate_report" -> write(name, "生成并保存批次 Excel 校验报告", "REPORT_GENERATE",
+                    "DIRECT_COMMAND", Map.of("batchId", type("integer")));
+            case "fix_row" -> write(name, "修正并保存数据池行字段", "ROW_FIX", "DIRECT_COMMAND", Map.of(
+                    "batchId", type("integer"), "rowNo", type("integer"),
+                    "field", type("string"), "value", type("string")));
+            case "promote_batch" -> write(name, "将批次数据正式写入台账", "BATCH_PROMOTE",
+                    "EXPLICIT_CONFIRM", Map.of("batchId", type("integer")));
+            case "query_equipments" -> read(name, "按条件查询设备主数据", Map.of(
+                    "keyword", type("string"), "specialty", type("string"),
+                    "status", type("string"), "grade", type("string")));
+            case "get_stats" -> read(name, "获取设备主数据总览统计", Map.of());
+            case "list_dict_values" -> read(name, "查询模板字段字典允许值", Map.of(
+                    "templateCode", type("string"), "fieldName", type("string")));
+            case "list_rules" -> read(name, "查看模板规则包摘要", Map.of(
+                    "templateCode", type("string")));
+            case "propose_template_patch" -> write(name, "暂存服务端模板修改方案供后续确认",
+                    "TEMPLATE_PROPOSE", "DIRECT_COMMAND", Map.of("changes", Map.of(
+                            "type", "array", "items", Map.of("type", "object"))));
+            default -> throw new IllegalArgumentException("未知智能体工具：" + name);
         };
+    }
+
+    private static AgentToolSpec read(String name, String purpose, Map<String, Object> properties) {
+        return spec(name, purpose, false, "READ", "NONE", properties);
+    }
+
+    private static AgentToolSpec write(String name, String purpose, String permission,
+                                       String confirmation, Map<String, Object> properties) {
+        return spec(name, purpose, true, permission, confirmation, properties);
+    }
+
+    private static AgentToolSpec spec(String name, String purpose, boolean write, String permission,
+                                      String confirmation, Map<String, Object> properties) {
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("type", "object");
+        input.put("properties", properties);
+        input.put("required", List.copyOf(properties.keySet()));
+        return new AgentToolSpec(name, write, permission, confirmation, purpose, Map.copyOf(input),
+                write ? "SUCCESS_AND_FAILURE" : "READ_ONLY");
+    }
+
+    private static Map<String, Object> type(String type) {
+        return Map.of("type", type);
     }
 }

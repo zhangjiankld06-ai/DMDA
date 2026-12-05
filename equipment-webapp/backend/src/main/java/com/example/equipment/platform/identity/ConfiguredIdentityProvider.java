@@ -20,17 +20,35 @@ public class ConfiguredIdentityProvider implements PlatformIdentityProvider {
 
     @Autowired
     public ConfiguredIdentityProvider(
-            @Value("${platform.identity.user-id:local-expert}") String userId,
-            @Value("${platform.identity.display-name:本地开发专家（仅开发）}") String displayName,
-            @Value("${platform.identity.roles:EXPERT}") String roles) {
-        this(userId, displayName, Arrays.stream(roles.split(","))
-                .map(String::trim)
-                .filter(role -> !role.isEmpty())
-                .collect(Collectors.toSet()));
+            @Value("${platform.identity.user-id:}") String userId,
+            @Value("${platform.identity.display-name:}") String displayName,
+            @Value("${platform.identity.roles:}") String roles,
+            @Value("${platform.identity.dev-enabled:false}") boolean devEnabled) {
+        this.currentUser = configuredUser(userId, displayName, parseRoles(roles), devEnabled);
     }
 
     @Override
     public PlatformUser currentUser() {
         return currentUser;
+    }
+
+    private static PlatformUser configuredUser(String userId, String displayName,
+                                                Set<String> roles, boolean devEnabled) {
+        if (devEnabled) {
+            return new PlatformUser(
+                    userId == null || userId.isBlank() ? "local-expert" : userId,
+                    displayName == null || displayName.isBlank() ? "本地开发专家（仅开发）" : displayName,
+                    roles.isEmpty() ? Set.of("EXPERT") : roles);
+        }
+        if (userId == null || userId.isBlank()) return null;
+        return new PlatformUser(userId,
+                displayName == null || displayName.isBlank() ? userId : displayName, roles);
+    }
+
+    private static Set<String> parseRoles(String roles) {
+        return Arrays.stream((roles == null ? "" : roles).split(","))
+                .map(String::trim)
+                .filter(role -> !role.isEmpty())
+                .collect(Collectors.toSet());
     }
 }

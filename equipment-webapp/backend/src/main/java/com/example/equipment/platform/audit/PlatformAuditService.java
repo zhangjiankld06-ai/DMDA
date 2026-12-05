@@ -6,10 +6,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -18,10 +18,23 @@ public class PlatformAuditService {
     private final PlatformIdentityProvider identityProvider;
     private final PlatformAuditLogRepository repository;
     private final ObjectMapper objectMapper;
+    private final PlatformRequestContext requestContext;
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRED)
     public void audit(String module, String action, String targetType, String targetId,
                       Object before, Object after, String result, String error) {
+        writeAudit(module, action, targetType, targetId, before, after, result, error);
+    }
+
+    /** 业务失败后调用，以独立事务保存失败原因，不随原业务事务回滚。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void auditFailure(String module, String action, String targetType, String targetId,
+                             Object before, Object after, String error) {
+        writeAudit(module, action, targetType, targetId, before, after, "FAILURE", error);
+    }
+
+    private void writeAudit(String module, String action, String targetType, String targetId,
+                            Object before, Object after, String result, String error) {
         PlatformUser actor = identityProvider.currentUser();
         PlatformAuditLog log = new PlatformAuditLog();
         log.setActorId(actor.userId());
@@ -35,7 +48,7 @@ public class PlatformAuditService {
         log.setAfterJson(toJson(after));
         log.setResult(result);
         log.setError(error);
-        log.setRequestId(UUID.randomUUID().toString());
+        log.setRequestId(requestContext.currentRequestId());
         log.setCreatedAt(LocalDateTime.now());
         repository.save(log);
     }

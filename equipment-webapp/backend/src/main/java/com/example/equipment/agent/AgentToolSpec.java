@@ -1,4 +1,13 @@
 package com.example.equipment.agent;
 
-public record AgentToolSpec(String name, boolean write, String permission, String confirmationPolicy) {
+import java.util.Map;
+
+public record AgentToolSpec(
+        String name,
+        boolean write,
+        String permission,
+        String confirmationPolicy,
+        String purpose,
+        Map<String, Object> inputSchema,
+        String auditPolicy) {
 }

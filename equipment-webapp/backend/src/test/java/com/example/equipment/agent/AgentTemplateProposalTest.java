@@ -6,6 +6,8 @@ import com.example.equipment.ledger.repository.AgentSessionRepository;
 import com.example.equipment.ledger.service.LedgerService;
 import com.example.equipment.ledger.service.TemplateMaintenanceService;
 import com.example.equipment.packageimport.service.PackageService;
+import com.example.equipment.platform.access.PlatformAccessService;
+import com.example.equipment.platform.identity.ConfiguredIdentityProvider;
 import com.example.equipment.repository.EquipmentRepository;
 import com.example.equipment.service.EquipmentService;
 import com.example.equipment.service.StatsService;
@@ -15,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -203,7 +206,9 @@ class AgentTemplateProposalTest {
         AgentTemplateProposalService proposals = new AgentTemplateProposalService(sessionRepo, maintenance);
         return new AgentService(llm, mock(LedgerService.class), mock(EquipmentService.class),
                 mock(StatsService.class), mock(EquipmentRepository.class), sessionRepo,
-                mock(AgentMessageRepository.class), mock(PackageService.class), proposals);
+                mock(AgentMessageRepository.class), mock(PackageService.class), proposals,
+                new AgentToolExecutionGuard(new PlatformAccessService(new ConfiguredIdentityProvider(
+                        "expert-01", "设备专家", Set.of("EXPERT")))));
     }
 
     private List<Map<String, Object>> patch(Long fieldId) {
