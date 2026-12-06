@@ -30,6 +30,12 @@ public class KnowledgeController {
     private final KnowledgeCaseService caseService;
     private final KnowledgeSearchService searchService;
 
+    @GetMapping("/documents")
+    public List<KnowledgeDocument> listDocuments(@RequestParam Long equipmentId,
+                                                 @RequestParam(required = false) String status) {
+        return searchService.listDocuments(equipmentId, status);
+    }
+
     @PostMapping("/documents")
     public KnowledgeDocument registerDocument(@RequestBody Map<String, Object> body) {
         return documentService.register(requiredLong(body, "attachmentId"), requiredLong(body, "equipmentId"),
@@ -49,6 +55,12 @@ public class KnowledgeController {
     @GetMapping("/documents/{id}/citations")
     public List<Map<String, Object>> documentCitations(@PathVariable Long id) {
         return searchService.citations(id);
+    }
+
+    @GetMapping("/cases")
+    public List<KnowledgeCase> listCases(@RequestParam Long equipmentId,
+                                         @RequestParam(required = false) String status) {
+        return searchService.listCases(equipmentId, status);
     }
 
     @PostMapping("/cases")

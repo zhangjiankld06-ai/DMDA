@@ -85,6 +85,12 @@ export function attachmentDownloadUrl(id) {
 }
 
 // ==================== 设备知识中心 ====================
+export function fetchKnowledgeDocuments(equipmentId, status) {
+  return api.get('/knowledge/documents', { params: { equipmentId, status: status || undefined } });
+}
+export function fetchKnowledgeCases(equipmentId, status) {
+  return api.get('/knowledge/cases', { params: { equipmentId, status: status || undefined } });
+}
 export function registerKnowledgeDocument(body) {
   return api.post('/knowledge/documents', body);
 }

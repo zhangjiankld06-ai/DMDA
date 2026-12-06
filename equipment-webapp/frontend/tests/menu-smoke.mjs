@@ -2,11 +2,30 @@
 import assert from 'node:assert/strict';
 import { withPage, shotDir } from './helpers/edge.mjs';
 
-const pageUrl = process.env.APP_URL || 'http://127.0.0.1:5173/';
+const pageUrl = process.env.APP_URL || 'http://127.0.0.1:5183/';
 const MENU_KEYS = [
   'flow', 'cockpit', 'pool', 'extract', 'master', 'verify', 'archive',
   'stdlib', 'rules', 'know', 'logs', 'equipment-overview',
 ];
+const PAGE_TITLES = {
+  flow: '流程总览', cockpit: '总览驾驶舱', pool: '数据池', extract: '识别与抽取',
+  master: '设备主数据', verify: '补齐与确认', archive: '入库与追溯', stdlib: '字段标准库',
+  rules: '规则库', know: '知识中心', logs: '运行日志', 'equipment-overview': '设备全景',
+};
+const PAGE_MARKERS = {
+  flow: `document.body.innerText.includes('台账生成链路')`,
+  cockpit: `document.body.innerText.includes('最近批次')`,
+  pool: `!!document.querySelector('.app-content .ant-select')`,
+  extract: `document.body.innerText.includes('批次解析结果')`,
+  master: `document.body.innerText.includes('设备总数')`,
+  verify: `document.body.innerText.includes('补齐与确认 · 选择模板')`,
+  archive: `document.body.innerText.includes('入库与追溯 · 选择模板')`,
+  stdlib: `document.body.innerText.includes('模板信息')`,
+  rules: `document.body.innerText.includes('当前模板')`,
+  know: `!!document.querySelector('.knowledge-center')`,
+  logs: `document.body.innerText.includes('批次运行轨迹')`,
+  'equipment-overview': `!!document.querySelector('.equipment-overview-id input')`,
+};
 
 await withPage(async (page) => {
   const writes = [];
@@ -24,6 +43,14 @@ await withPage(async (page) => {
     { templateCode: 'T-2001', templateName: '检修记录模板', category: '检修', rowCount: 1, batchCount: 1, issueCount: 0 },
   ];
   const fields = ['设备编码', '设备名称'];
+  const rulePack = {
+    templateCode: 'T-1001', templateName: '设备台账模板', category: '设备', dictTotal: 0,
+    fields: [
+      { id: 1, name: '设备编码', nameNorm: '设备编码', dataType: 'text', required: true, maxLength: 30, dictValues: 0 },
+      { id: 2, name: '设备名称', nameNorm: '设备名称', dataType: 'text', required: false, maxLength: 100, dictValues: 0 },
+    ],
+    relations: [], conditions: [], specials: [], globals: { trim_text: true },
+  };
   const rows = [
     { id: 201, batchId: 2, batchNo: batches[1].batchNo, rowNo: 1, checkStatus: 'passed', issueCount: 0, data: { 设备编码: 'P-201', 设备名称: '原油泵一' } },
     { id: 202, batchId: 2, batchNo: batches[1].batchNo, rowNo: 2, checkStatus: 'passed', issueCount: 0, data: { 设备编码: 'P-202', 设备名称: '原油泵二' } },
@@ -49,20 +76,34 @@ await withPage(async (page) => {
     if (p === '/api/ledger/templates') response = templates;
     else if (p === '/api/ledger/template-data') response = overviews;
     else if (p === '/api/ledger/batches') response = batches;
+    else if (p === '/api/ledger/rule-pack') response = { ...rulePack, templateCode: new URL(url).searchParams.get('templateCode') };
+    else if (p === '/api/ledger/ref-domains') response = { statuses: [], specialties: [] };
+    else if (p === '/api/ledger/dicts') response = { values: [], items: [] };
     else if (p === '/api/ledger/templates/T-1001/rows') response = pageOf(rows, rows.length, url);
     else if (p === '/api/ledger/templates/T-2001/rows') response = pageOf([], 0, url);
+    else if (p === '/api/ledger/templates/T-1001/issues-all') response = { content: [], total: 0, totalPages: 1 };
     else if (/^\/api\/ledger\/batches\/\d+\/rows$/.test(p)) {
       const batchId = Number(p.split('/')[4]);
       const content = rows.filter(row => row.batchId === batchId);
       response = pageOf(content, content.length, url);
     } else if (/^\/api\/ledger\/batches\/\d+\/issues$/.test(p)) {
       response = { content: [], total: 0, totalPages: 1 };
+    } else if (/^\/api\/ledger\/batches\/\d+$/.test(p)) {
+      response = batches.find(batch => batch.id === Number(p.split('/')[4])) || null;
     } else if (p === '/api/ledger/dashboard') {
       response = { equipmentCount: 3, batchCount: 3, totalRows: 4, problemCount: 0, recentBatches: batches };
     } else if (p === '/api/ledger/drafts') response = [];
     else if (p === '/api/ledger/attachments') response = [];
     else if (p === '/api/ledger/attachments/stats') response = {};
     else if (p === '/api/ledger/packages') response = [];
+    else if (p === '/api/ledger/recognitions') response = [];
+    else if (p === '/api/ledger/logs') response = [];
+    else if (p === '/api/ledger/reset/preview') response = { items: [], totalRows: 0, keep: {} };
+    else if (p === '/api/equipments') {
+      response = { content: [{ id: 101, equipmentCode: 'P-101', equipmentName: '原油泵' }], totalElements: 1, number: 0, size: 20 };
+    } else if (p === '/api/equipments/options') response = { specialties: ['动设备'], statuses: ['运行'], grades: ['A'] };
+    else if (p === '/api/equipments/stats') response = { total: 1, specialCount: 0, highRiskPumpCount: 1 };
+    else if (p === '/api/knowledge/documents' || p === '/api/knowledge/cases') response = [];
     await fulfill(response);
     return true;
   });
@@ -73,6 +114,13 @@ await withPage(async (page) => {
   const screenshot = page.screenshot;
   const menuKeys = () => evaluate(
     `[...document.querySelectorAll('.app-sider .ant-menu-item')].map(i => ${JSON.stringify(MENU_KEYS)}.find(k => i.dataset.menuId.endsWith('-' + k)))`);
+  const until = async (expression, label) => {
+    for (let i = 0; i < 60; i += 1) {
+      if (await evaluate(expression)) return;
+      await wait(200);
+    }
+    throw new Error(`${label}；${await evaluate('document.body.innerText.slice(-4000)')}`);
+  };
 
   await page.send('Page.navigate', { url: pageUrl });
   for (let i = 0; i < 40; i++) {
@@ -89,7 +137,23 @@ await withPage(async (page) => {
   assert.ok(keys.indexOf('pool') < keys.indexOf('extract'), '数据池应在识别与抽取上方');
   assert.equal(await evaluate(`document.body.innerText.includes('资料上传')`), false, '初始页面不应出现"资料上传"');
 
-  // 2. 新设备全景入口稳定，不触发任何写请求。
+  // 2. 逐页打开全部 12 个菜单，验证各自真实页面标记而不是只看菜单 DOM。
+  const opened = [];
+  for (const key of MENU_KEYS) {
+    await evaluate(`document.querySelector('.app-sider [data-menu-id$="-${key}"]').click()`);
+    await until(`document.querySelector('.page-title')?.textContent === ${JSON.stringify(PAGE_TITLES[key])}`, `${key} 页标题未加载`);
+    await until(PAGE_MARKERS[key], `${key} 页面内容未加载`);
+    assert.equal(await evaluate(`document.querySelector('.app-content').innerText.includes('页面渲染出错')`), false, `${key} 页面进入错误边界`);
+    opened.push(key);
+  }
+  assert.deepEqual(opened, MENU_KEYS, '必须逐页打开并验证所有菜单');
+
+  // 清除逐页浏览产生的批次上下文，再独立验证上传弹窗和数据池交互。
+  await page.send('Page.navigate', { url: pageUrl });
+  await until(`document.querySelectorAll('.app-sider .ant-menu-item').length === 12`, '重新加载后菜单未就绪');
+  await wait(500);
+
+  // 3. 新设备全景入口稳定，不触发任何写请求。
   await evaluate(`document.querySelector('.app-sider [data-menu-id$="-equipment-overview"]').click()`);
   await wait(400);
   assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '设备全景');
@@ -202,7 +266,7 @@ await withPage(async (page) => {
 
   assert.deepEqual(writes, [], '菜单回归不应产生任何写请求');
   assert.deepEqual(page.errors.filter(Boolean), [], '浏览器不应有未捕获异常');
-  console.log('Frontend smoke passed: existing 11 menus keep order; equipment overview added; no upload item; upload modal and cockpit link unchanged.');
+  console.log(`Frontend smoke passed: opened and verified ${opened.length} pages individually; existing 11 menus keep order; equipment overview added.`);
   console.log(`Pool passed: fuzzy search -> ${tplCode}, default newest, batch switching and all-batches merge (${ov.rowCount} rows).`);
   console.log('Screenshots:', shotDir);
 }, { url: 'about:blank', port: 9224 });

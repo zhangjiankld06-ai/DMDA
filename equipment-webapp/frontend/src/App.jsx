@@ -70,6 +70,10 @@ export default function App() {
   const [batchId, setBatchId] = useState(null);
   const [currentTemplateCode, setCurrentTemplateCode] = useState(null);
   const [agentOpen, setAgentOpen] = useState(true);
+  const [knowledgeEquipmentId, setKnowledgeEquipmentIdState] = useState(() => {
+    const stored = Number(window.sessionStorage.getItem('knowledge-center.equipment-id'));
+    return Number.isInteger(stored) && stored > 0 ? stored : null;
+  });
   const [pendingDrafts, setPendingDrafts] = useState(0);
   // 资料上传已不再是独立菜单，而是「数据池」右上角按钮打开的弹窗
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -77,6 +81,12 @@ export default function App() {
   const [poolRefresh, setPoolRefresh] = useState(0);   // 弹窗关闭后让数据池重新拉行数
 
   const go = (k) => setPage(k);
+
+  const setKnowledgeEquipmentId = (value) => {
+    setKnowledgeEquipmentIdState(value);
+    if (value) window.sessionStorage.setItem('knowledge-center.equipment-id', String(value));
+    else window.sessionStorage.removeItem('knowledge-center.equipment-id');
+  };
 
   const openUpload = () => setUploadOpen(true);
   // 关闭弹窗 = 本轮上传结束：不管成功几个文件，都让数据池刷新一次
@@ -124,7 +134,13 @@ export default function App() {
       case 'archive': return <ArchivePage batchId={batchId} onSelectBatch={setBatchId} />;
       case 'stdlib': return <StdlibPage />;
       case 'rules': return <RulesPage onGo={go} />;
-      case 'know': return <KnowPage agentOpen={agentOpen} />;
+      case 'know': return (
+        <KnowPage
+          agentOpen={agentOpen}
+          equipmentId={knowledgeEquipmentId}
+          onEquipmentChange={setKnowledgeEquipmentId}
+        />
+      );
       case 'logs': return <LogsPage />;
       case 'equipment-overview': return <EquipmentOverviewPage />;
       default: return <CockpitPage onGo={go} />;

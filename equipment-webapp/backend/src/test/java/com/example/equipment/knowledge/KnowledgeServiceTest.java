@@ -211,6 +211,67 @@ class KnowledgeServiceTest {
     }
 
     @Test
+    void documentAndCaseListsApplyEquipmentPermissionAndOptionalStatus() {
+        KnowledgeDocument pending = document(5L, "PENDING", "PARSE_FAILED");
+        pending.setParseError("PDF 第 2 页无法解析");
+        KnowledgeDocument reviewed = document(6L, "REVIEWED", "PARSED");
+        KnowledgeCase pendingCase = caseWithStatus(11L, "PENDING", "待审核案例");
+        KnowledgeCase publishedCase = caseWithStatus(12L, "PUBLISHED", "已发布案例");
+        when(documentRepo.findVisible(7L, List.of("EXPERT"))).thenReturn(List.of(pending, reviewed));
+        when(documentRepo.findVisibleByReviewStatus(7L, "PENDING", List.of("EXPERT")))
+                .thenReturn(List.of(pending));
+        when(caseRepo.findVisible(7L, List.of("EXPERT"))).thenReturn(List.of(pendingCase, publishedCase));
+        when(caseRepo.findVisibleByReviewStatus(7L, "PENDING", List.of("EXPERT")))
+                .thenReturn(List.of(pendingCase));
+        KnowledgeSearchService service = searchService(expert());
+
+        List<KnowledgeDocument> documents = service.listDocuments(7L, null);
+        List<KnowledgeCase> cases = service.listCases(7L, " ");
+
+        assertEquals(2, documents.size());
+        assertEquals("PDF 第 2 页无法解析", documents.get(0).getParseError());
+        assertEquals(List.of(pending), service.listDocuments(7L, "PENDING"));
+        assertEquals(2, cases.size());
+        assertEquals(List.of(pendingCase), service.listCases(7L, "PENDING"));
+        verify(documentRepo).findVisible(7L, List.of("EXPERT"));
+        verify(caseRepo).findVisible(7L, List.of("EXPERT"));
+        verify(documentRepo, never()).findAll();
+        verify(caseRepo, never()).findAll();
+    }
+
+    @Test
+    void listsFailClosedForAnonymousEmptyScopeAndForeignEquipment() {
+        KnowledgeSearchService anonymous = searchService(null);
+        KnowledgeSearchService emptyExpert = searchService(new PlatformUser(
+                "expert-01", "设备专家", Set.of("EXPERT"), Set.of()));
+        KnowledgeSearchService expert = searchService(expert());
+
+        assertEquals(403, statusOf(assertThrows(ResponseStatusException.class,
+                () -> anonymous.listDocuments(7L, null))));
+        assertEquals(403, statusOf(assertThrows(ResponseStatusException.class,
+                () -> emptyExpert.listCases(7L, null))));
+        assertEquals(403, statusOf(assertThrows(ResponseStatusException.class,
+                () -> expert.listDocuments(8L, null))));
+        assertEquals(403, statusOf(assertThrows(ResponseStatusException.class,
+                () -> expert.listCases(8L, null))));
+        verifyNoInteractions(documentRepo, caseRepo);
+    }
+
+    @Test
+    void listsRejectUnknownOrInapplicableStatusBeforeRepositoryRead() {
+        KnowledgeSearchService service = searchService(expert());
+
+        IllegalArgumentException documentStatus = assertThrows(IllegalArgumentException.class,
+                () -> service.listDocuments(7L, "DELETED"));
+        IllegalArgumentException caseStatus = assertThrows(IllegalArgumentException.class,
+                () -> service.listCases(7L, "REVIEWED"));
+
+        assertTrue(documentStatus.getMessage().contains("状态"));
+        assertTrue(caseStatus.getMessage().contains("状态"));
+        verifyNoInteractions(documentRepo, caseRepo);
+    }
+
+    @Test
     void registerExtractsTxtAsPendingWithoutChangingOriginalAttachment() throws Exception {
         Path source = tempDir.resolve("pump.txt");
         Files.writeString(source, "原油泵检修\n检查联轴器", StandardCharsets.UTF_8);
@@ -547,6 +608,8 @@ class KnowledgeServiceTest {
         sourced.setSourceVersion(3);
         KnowledgeCase unsourced = caseWithStatus(12L, "PUBLISHED", "泵振动升高");
         when(caseRepo.findSearchable(7L, List.of("EXPERT"))).thenReturn(List.of(sourced, unsourced));
+        when(chunkRepo.findByDocumentIdAndPageNoOrderByChunkNoAsc(5L, 12))
+                .thenReturn(List.of(chunk(90L, 5L, 12, "来源分块原文：停机检查联轴器")));
         KnowledgeSearchService service = searchService(expert());
 
         List<Map<String, Object>> result = service.search(7L, "振动", 10);
@@ -554,11 +617,15 @@ class KnowledgeServiceTest {
         assertEquals(12, result.get(0).get("pageNo"));
         assertEquals(3, result.get(0).get("version"));
         assertEquals("DOCUMENT", result.get(0).get("sourceStatus"));
+        assertEquals("来源分块原文：停机检查联轴器", result.get(0).get("excerpt"));
+        assertTrue(String.valueOf(result.get(0).get("caseSummary")).contains("联轴器不对中"));
+        assertNotEquals(result.get(0).get("caseSummary"), result.get(0).get("excerpt"));
         assertNull(result.get(1).get("documentId"));
         assertNull(result.get(1).get("pageNo"));
         assertNull(result.get(1).get("version"));
         assertEquals("NO_DOCUMENT_SOURCE", result.get(1).get("sourceStatus"));
         assertEquals("无文档来源", result.get(1).get("sourceMessage"));
+        assertEquals(result.get(1).get("caseSummary"), result.get(1).get("excerpt"));
     }
 
     @Test
@@ -664,6 +731,35 @@ class KnowledgeServiceTest {
         mvc.perform(post("/api/knowledge/cases/11/review")).andExpect(status().isOk());
         mvc.perform(get("/api/knowledge/cases/search?equipmentId=7&query=振动&limit=5"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].citationId").value(11));
+    }
+
+    @Test
+    void controllerListsKnowledgeWithEquipmentAndOptionalStatusFilters() throws Exception {
+        KnowledgeDocumentService documents = mock(KnowledgeDocumentService.class);
+        KnowledgeCaseService cases = mock(KnowledgeCaseService.class);
+        KnowledgeSearchService search = mock(KnowledgeSearchService.class);
+        KnowledgeDocument failed = document(5L, "REVIEWED", "PARSE_FAILED");
+        failed.setVersion(3);
+        failed.setSource("ATTACHMENT");
+        failed.setParseError("PDF 第 2 页无法解析");
+        KnowledgeCase pending = caseWithStatus(11L, "PENDING", "待审核案例");
+        when(search.listDocuments(7L, null)).thenReturn(List.of(failed));
+        when(search.listCases(7L, "PENDING")).thenReturn(List.of(pending));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new KnowledgeController(documents, cases, search)).build();
+
+        mvc.perform(get("/api/knowledge/documents?equipmentId=7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].reviewStatus").value("REVIEWED"))
+                .andExpect(jsonPath("$[0].parseStatus").value("PARSE_FAILED"))
+                .andExpect(jsonPath("$[0].parseError").value("PDF 第 2 页无法解析"))
+                .andExpect(jsonPath("$[0].version").value(3))
+                .andExpect(jsonPath("$[0].source").value("ATTACHMENT"));
+        mvc.perform(get("/api/knowledge/cases?equipmentId=7&status=PENDING"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(11))
+                .andExpect(jsonPath("$[0].reviewStatus").value("PENDING"));
+        verify(search).listDocuments(7L, null);
+        verify(search).listCases(7L, "PENDING");
     }
 
     @Test

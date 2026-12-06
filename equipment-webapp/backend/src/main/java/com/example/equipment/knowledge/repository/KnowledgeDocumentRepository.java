@@ -16,4 +16,16 @@ public interface KnowledgeDocumentRepository extends JpaRepository<KnowledgeDocu
             + "order by d.id")
     List<KnowledgeDocument> findSearchable(@Param("equipmentId") Long equipmentId,
                                            @Param("permissionScopes") Collection<String> permissionScopes);
+
+    @Query("select d from KnowledgeDocument d where d.equipmentId = :equipmentId "
+            + "and d.permissionScope in :permissionScopes order by d.id desc")
+    List<KnowledgeDocument> findVisible(@Param("equipmentId") Long equipmentId,
+                                        @Param("permissionScopes") Collection<String> permissionScopes);
+
+    @Query("select d from KnowledgeDocument d where d.equipmentId = :equipmentId "
+            + "and d.permissionScope in :permissionScopes and d.reviewStatus = :reviewStatus "
+            + "order by d.id desc")
+    List<KnowledgeDocument> findVisibleByReviewStatus(@Param("equipmentId") Long equipmentId,
+                                                      @Param("reviewStatus") String reviewStatus,
+                                                      @Param("permissionScopes") Collection<String> permissionScopes);
 }

@@ -1,13 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert, Button, Card, Drawer, Empty, Form, Input, InputNumber, Modal,
   Popconfirm, Select, Space, Table, Tabs, Tag, Upload, message,
 } from 'antd';
 import { CloudUploadOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import {
-  createKnowledgeCase, fetchKnowledgeDocumentCitations, publishKnowledgeDocument,
-  registerKnowledgeDocument, reviewKnowledgeCase, reviewKnowledgeDocument,
-  searchKnowledgeCases, uploadAttachment,
+  createKnowledgeCase, fetchKnowledgeCases, fetchKnowledgeDocumentCitations,
+  fetchKnowledgeDocuments, publishKnowledgeDocument, registerKnowledgeDocument,
+  reviewKnowledgeCase, reviewKnowledgeDocument, searchKnowledgeCases, uploadAttachment,
 } from '../api';
 import CitationList from '../components/CitationList';
 import KnowledgeCaseEditor from '../components/KnowledgeCaseEditor';
@@ -27,24 +27,20 @@ const statusTag = (value) => {
   const status = REVIEW_STATUS[value] || { text: value || '未知', color: 'default' };
   return <Tag color={status.color}>{status.text}</Tag>;
 };
-const upsert = (items, value) => {
-  const index = items.findIndex((item) => item.id === value.id);
-  if (index < 0) return [...items, value];
-  const next = [...items];
-  next[index] = { ...next[index], ...value };
-  return next;
-};
 const errorText = (error) => error.response?.data?.message || error.message || '操作失败';
 
-export default function KnowledgeCenterPage({ agentOpen = true }) {
-  const [equipmentId, setEquipmentId] = useState(null);
+export default function KnowledgeCenterPage({ agentOpen = true, equipmentId, onEquipmentChange }) {
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [documents, setDocuments] = useState([]);
   const [cases, setCases] = useState([]);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [activeTab, setActiveTab] = useState('documents');
   const [documentOpen, setDocumentOpen] = useState(false);
   const [documentSubmitting, setDocumentSubmitting] = useState(false);
+  const [documentError, setDocumentError] = useState('');
   const [fileList, setFileList] = useState([]);
   const [caseOpen, setCaseOpen] = useState(false);
   const [busyKey, setBusyKey] = useState('');
@@ -53,12 +49,54 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
   const [drawerTitle, setDrawerTitle] = useState('知识引用');
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [documentForm] = Form.useForm();
+  const listSequence = useRef(0);
 
   useEffect(() => {
     const resize = () => setViewportWidth(window.innerWidth);
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
+
+  const reloadLists = useCallback(async () => {
+    if (!equipmentId) {
+      setDocuments([]);
+      setCases([]);
+      setListError('');
+      return true;
+    }
+    const sequence = ++listSequence.current;
+    setListLoading(true);
+    setListError('');
+    try {
+      const [documentResponse, caseResponse] = await Promise.all([
+        fetchKnowledgeDocuments(equipmentId),
+        fetchKnowledgeCases(equipmentId),
+      ]);
+      if (sequence !== listSequence.current) return false;
+      setDocuments(documentResponse.data || []);
+      setCases(caseResponse.data || []);
+      return true;
+    } catch (error) {
+      if (sequence === listSequence.current) {
+        setDocuments([]);
+        setCases([]);
+        setListError(errorText(error));
+      }
+      return false;
+    } finally {
+      if (sequence === listSequence.current) setListLoading(false);
+    }
+  }, [equipmentId]);
+
+  // 首次进入（保留的设备）、切换设备时均以服务端列表为准，忽略旧设备的延迟响应。
+  useEffect(() => {
+    setDocuments([]);
+    setCases([]);
+    setActionError('');
+    setDrawerOpen(false);
+    reloadLists();
+    return () => { listSequence.current += 1; };
+  }, [reloadLists]);
 
   const drawerWidth = useMemo(() => {
     const available = viewportWidth - 216 - (agentOpen ? 400 : 0) - 32;
@@ -71,37 +109,6 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
     setDrawerOpen(true);
   };
 
-  const mergeSearchResults = (items) => {
-    let nextDocuments = documents;
-    let nextCases = cases;
-    items.forEach((item) => {
-      if (item.sourceType === 'DOCUMENT' && item.documentId != null) {
-        nextDocuments = upsert(nextDocuments, {
-          id: item.documentId,
-          equipmentId,
-          title: `文档 #${item.documentId}`,
-          version: item.version,
-          reviewStatus: 'PUBLISHED',
-        });
-      } else if (item.sourceType === 'CASE') {
-        nextCases = upsert(nextCases, {
-          id: item.citationId,
-          equipmentId,
-          title: item.title || `案例 #${item.citationId}`,
-          excerpt: item.excerpt,
-          sourceDocumentId: item.documentId,
-          sourcePageNo: item.pageNo,
-          sourceVersion: item.version,
-          sourceStatus: item.sourceStatus,
-          sourceMessage: item.sourceMessage,
-          reviewStatus: 'PUBLISHED',
-        });
-      }
-    });
-    setDocuments(nextDocuments);
-    setCases(nextCases);
-  };
-
   const search = async () => {
     if (!equipmentId) {
       message.warning('请先输入设备 ID');
@@ -112,14 +119,14 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
       return;
     }
     setSearching(true);
+    setActionError('');
     try {
       const response = await searchKnowledgeCases(equipmentId, query.trim(), 10);
-      const items = response.data || [];
-      mergeSearchResults(items);
-      setActiveTab('cases');
-      showCitations(items, `“${query.trim()}”的已发布知识引用`);
-    } catch (e) {
-      message.error(errorText(e));
+      showCitations(response.data || [], `“${query.trim()}”的已发布知识引用`);
+    } catch (error) {
+      const text = errorText(error);
+      setActionError(text);
+      message.error(text);
     } finally {
       setSearching(false);
     }
@@ -134,15 +141,18 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
   };
 
   const addCase = async (payload) => {
+    setActionError('');
     try {
-      const response = await createKnowledgeCase(payload);
-      setCases((items) => upsert(items, response.data));
+      await createKnowledgeCase(payload);
+      await reloadLists();
       setActiveTab('cases');
       setCaseOpen(false);
       message.success('案例已登记为待审核，请由审核人确认后发布');
-    } catch (e) {
-      message.error(errorText(e));
-      throw e;
+    } catch (error) {
+      const text = errorText(error);
+      setActionError(text);
+      message.error(text);
+      throw error;
     }
   };
 
@@ -152,11 +162,13 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
       return;
     }
     setFileList([]);
+    setDocumentError('');
     documentForm.resetFields();
     setDocumentOpen(true);
   };
 
   const registerDocument = async () => {
+    let attachmentUploaded = false;
     try {
       const values = await documentForm.validateFields();
       if (!fileList.length) {
@@ -164,23 +176,29 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
         return;
       }
       setDocumentSubmitting(true);
+      setDocumentError('');
       const file = fileList[0].originFileObj || fileList[0];
       const attachment = await uploadAttachment(file);
-      const response = await registerKnowledgeDocument({
+      attachmentUploaded = true;
+      await registerKnowledgeDocument({
         attachmentId: attachment.data.id,
         equipmentId,
         docType: values.docType || null,
         title: values.title,
       });
-      setDocuments((items) => upsert(items, response.data));
+      await reloadLists();
       setActiveTab('documents');
       setDocumentOpen(false);
       setFileList([]);
       documentForm.resetFields();
       message.success('附件已上传，知识文档已登记为待审核');
-    } catch (e) {
-      if (e?.errorFields) return;
-      message.error(errorText(e));
+    } catch (error) {
+      if (error?.errorFields) return;
+      const text = attachmentUploaded
+        ? `附件已上传，但知识登记失败：${errorText(error)}`
+        : `文档上传失败：${errorText(error)}`;
+      setDocumentError(text);
+      message.error(text);
     } finally {
       setDocumentSubmitting(false);
     }
@@ -189,13 +207,16 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
   const updateDocument = async (document, action) => {
     const key = `document-${action}-${document.id}`;
     setBusyKey(key);
+    setActionError('');
     try {
       const request = action === 'review' ? reviewKnowledgeDocument : publishKnowledgeDocument;
-      const response = await request(document.id);
-      setDocuments((items) => upsert(items, response.data));
+      await request(document.id);
+      await reloadLists();
       message.success(action === 'review' ? '文档已审核，仍需单独发布' : '文档已发布');
-    } catch (e) {
-      message.error(errorText(e));
+    } catch (error) {
+      const text = errorText(error);
+      setActionError(text);
+      message.error(text);
     } finally {
       setBusyKey('');
     }
@@ -204,12 +225,15 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
   const publishCase = async (value) => {
     const key = `case-review-${value.id}`;
     setBusyKey(key);
+    setActionError('');
     try {
-      const response = await reviewKnowledgeCase(value.id);
-      setCases((items) => upsert(items, response.data));
+      await reviewKnowledgeCase(value.id);
+      await reloadLists();
       message.success('案例已审核并发布');
-    } catch (e) {
-      message.error(errorText(e));
+    } catch (error) {
+      const text = errorText(error);
+      setActionError(text);
+      message.error(text);
     } finally {
       setBusyKey('');
     }
@@ -217,11 +241,14 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
 
   const loadDocumentCitations = async (document) => {
     setBusyKey(`document-citations-${document.id}`);
+    setActionError('');
     try {
       const response = await fetchKnowledgeDocumentCitations(document.id);
       showCitations(response.data || [], `文档 #${document.id} 的引用`);
-    } catch (e) {
-      message.error(errorText(e));
+    } catch (error) {
+      const text = errorText(error);
+      setActionError(text);
+      message.error(text);
     } finally {
       setBusyKey('');
     }
@@ -235,10 +262,20 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
     { title: '版本', dataIndex: 'version', width: 80, render: (value) => value == null ? '—' : `v${value}` },
     { title: '审核状态', dataIndex: 'reviewStatus', width: 100, render: statusTag },
     {
-      title: '解析状态', dataIndex: 'parseStatus', width: 100,
-      render: (value) => {
+      title: '解析状态 / 错误', dataIndex: 'parseStatus', width: 230,
+      render: (value, document) => {
         const status = PARSE_STATUS[value];
-        return status ? <Tag color={status.color}>{status.text}</Tag> : '—';
+        return (
+          <div>
+            {status ? <Tag color={status.color}>{status.text}</Tag> : '—'}
+            {value === 'PARSE_FAILED' && (
+              <div style={{ color: '#cf1322', fontSize: 12, lineHeight: 1.6, textAlign: 'left', whiteSpace: 'normal' }}>
+                <div>{document.parseError || '未知解析错误'}</div>
+                <strong>解析失败，不能发布</strong>
+              </div>
+            )}
+          </div>
+        );
       },
     },
     {
@@ -255,7 +292,7 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
               <Button type="link" size="small" loading={busyKey === `document-review-${document.id}`}>审核</Button>
             </Popconfirm>
           )}
-          {document.reviewStatus === 'REVIEWED' && (
+          {document.reviewStatus === 'REVIEWED' && document.parseStatus === 'PARSED' && (
             <Popconfirm
               title="确认发布此文档？"
               description="发布后将作为可检索知识来源，请确认内容、权限与解析结果。"
@@ -284,10 +321,7 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
     { title: 'ID', dataIndex: 'id', width: 70 },
     { title: '案例标题', dataIndex: 'title', width: 210, ellipsis: true, render: textOrDash },
     { title: '设备类型', dataIndex: 'equipmentType', width: 120, render: textOrDash },
-    {
-      title: '现象 / 检索摘要', dataIndex: 'symptom', width: 240, ellipsis: true,
-      render: (value, record) => textOrDash(record.excerpt || value),
-    },
+    { title: '异常现象', dataIndex: 'symptom', width: 240, ellipsis: true, render: textOrDash },
     {
       title: '文档来源', key: 'source', width: 210,
       render: (_, record) => record.sourceDocumentId ? (
@@ -319,7 +353,7 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
         type="info"
         showIcon
         message="知识内容须经人工审核后发布"
-        description="列表汇总本次登记与当前检索结果；检索仅返回已发布知识。无文档来源的案例会明确标识，不作为有页码依据的文档引用。"
+        description="列表来自服务端，进入页面、切换设备和写操作成功后自动刷新。检索仅返回已发布知识；来源原文与案例摘要分开展示。"
         style={{ marginBottom: 16 }}
       />
       <Card style={{ marginBottom: 16 }}>
@@ -329,7 +363,7 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
             min={1}
             precision={0}
             value={equipmentId}
-            onChange={setEquipmentId}
+            onChange={onEquipmentChange}
             placeholder="设备 ID"
             style={{ width: 150 }}
           />
@@ -355,6 +389,9 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
         </div>
       </Card>
 
+      {listError && <Alert className="knowledge-list-error" type="error" showIcon message="知识列表加载失败" description={listError} style={{ marginBottom: 16 }} />}
+      {actionError && <Alert className="knowledge-action-error" type="error" showIcon message="知识操作失败" description={actionError} style={{ marginBottom: 16 }} />}
+
       <Card>
         <Tabs
           activeKey={activeTab}
@@ -368,11 +405,12 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
                   className="knowledge-document-table"
                   rowKey="id"
                   size="small"
+                  loading={listLoading}
                   dataSource={documents}
                   columns={documentColumns}
                   pagination={false}
-                  scroll={{ x: 1080 }}
-                  locale={{ emptyText: <Empty description="暂无文档；可上传登记，或检索已发布知识" /> }}
+                  scroll={{ x: 1210 }}
+                  locale={{ emptyText: <Empty description="当前设备暂无知识文档" /> }}
                 />
               ),
             },
@@ -384,11 +422,12 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
                   className="knowledge-case-table"
                   rowKey="id"
                   size="small"
+                  loading={listLoading}
                   dataSource={cases}
                   columns={caseColumns}
                   pagination={false}
                   scroll={{ x: 1080 }}
-                  locale={{ emptyText: <Empty description="暂无案例；可新增案例，或检索已发布知识" /> }}
+                  locale={{ emptyText: <Empty description="当前设备暂无历史案例" /> }}
                 />
               ),
             },
@@ -403,6 +442,7 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
         onCancel={() => setDocumentOpen(false)}
         onOk={registerDocument}
         okText="上传并登记"
+        cancelText="取消"
         confirmLoading={documentSubmitting}
         destroyOnClose
       >
@@ -410,9 +450,10 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
           type="info"
           showIcon
           message="复用附件库，原附件不会被修改"
-          description="此处只上传附件并登记知识，不调用图片/PDF 大模型识别。登记后文档默认为待审核。"
+          description="仅支持后端可解析的 TXT、DOCX、PDF；不调用大模型识别。登记后文档默认为待审核。"
           style={{ marginBottom: 16 }}
         />
+        {documentError && <Alert className="knowledge-document-error" type="error" showIcon message={documentError} style={{ marginBottom: 16 }} />}
         <Form form={documentForm} name="document" layout="vertical" preserve={false}>
           <Form.Item label="文档标题" name="title" rules={[{ required: true, whitespace: true, message: '请输入文档标题' }]}>
             <Input maxLength={255} />
@@ -427,7 +468,7 @@ export default function KnowledgeCenterPage({ agentOpen = true }) {
           <Form.Item label="知识文件" required>
             <Upload
               className="knowledge-document-upload"
-              accept=".txt,.doc,.docx,.pdf"
+              accept=".txt,.docx,.pdf"
               maxCount={1}
               fileList={fileList}
               beforeUpload={() => false}

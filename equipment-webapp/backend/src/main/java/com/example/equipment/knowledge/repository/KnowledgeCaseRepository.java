@@ -15,4 +15,16 @@ public interface KnowledgeCaseRepository extends JpaRepository<KnowledgeCase, Lo
             + "and c.permissionScope in :permissionScopes order by c.id")
     List<KnowledgeCase> findSearchable(@Param("equipmentId") Long equipmentId,
                                        @Param("permissionScopes") Collection<String> permissionScopes);
+
+    @Query("select c from KnowledgeCase c where c.equipmentId = :equipmentId "
+            + "and c.permissionScope in :permissionScopes order by c.id desc")
+    List<KnowledgeCase> findVisible(@Param("equipmentId") Long equipmentId,
+                                    @Param("permissionScopes") Collection<String> permissionScopes);
+
+    @Query("select c from KnowledgeCase c where c.equipmentId = :equipmentId "
+            + "and c.permissionScope in :permissionScopes and c.reviewStatus = :reviewStatus "
+            + "order by c.id desc")
+    List<KnowledgeCase> findVisibleByReviewStatus(@Param("equipmentId") Long equipmentId,
+                                                  @Param("reviewStatus") String reviewStatus,
+                                                  @Param("permissionScopes") Collection<String> permissionScopes);
 }

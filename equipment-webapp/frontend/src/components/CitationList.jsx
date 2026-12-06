@@ -1,11 +1,18 @@
 import React from 'react';
 import { Alert, Empty, Space, Tag, Typography } from 'antd';
 
-/** 引用只展示检索接口返回的原文、页码、版本与来源状态。 */
+const textBlock = (label, value) => (
+  <div style={{ marginTop: 10 }}>
+    <Typography.Text strong>{label}</Typography.Text>
+    <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: '#1f2937', marginTop: 4 }}>
+      {value}
+    </div>
+  </div>
+);
+
+/** 文档分块是来源原文；案例摘要单独展示，不能冒充来源文档原文。 */
 export default function CitationList({ items = [] }) {
-  if (!items.length) {
-    return <Empty description="未找到已发布知识，依据不足" />;
-  }
+  if (!items.length) return <Empty description="未找到已发布知识，依据不足" />;
 
   return (
     <div className="citation-list">
@@ -14,6 +21,8 @@ export default function CitationList({ items = [] }) {
         const noDocumentSource = item.sourceStatus === 'NO_DOCUMENT_SOURCE'
           || item.sourceMessage === '无文档来源'
           || (isCase && !item.documentId);
+        const sourceUnavailable = item.sourceStatus === 'SOURCE_UNAVAILABLE';
+        const hasSourceOriginal = !isCase || (item.sourceStatus === 'DOCUMENT' && !!item.excerpt);
         const title = item.title || (isCase
           ? `案例 #${item.citationId ?? '—'}`
           : `文档 #${item.documentId ?? '—'}`);
@@ -39,16 +48,22 @@ export default function CitationList({ items = [] }) {
                 type="warning"
                 showIcon
                 message={item.sourceMessage || '无文档来源'}
-                description="此案例没有可定位的文档、页码与来源版本，请结合现场资料人工复核。"
+                description="此案例没有可定位的文档、页码与来源版本，以下仅展示案例摘要，请人工复核。"
                 style={{ marginTop: 10 }}
               />
             )}
-            <div style={{ marginTop: 10 }}>
-              <Typography.Text strong>依据原文</Typography.Text>
-              <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: '#1f2937', marginTop: 4 }}>
-                {item.excerpt || '未提供原文'}
-              </div>
-            </div>
+            {sourceUnavailable && (
+              <Alert
+                type="warning"
+                showIcon
+                message={item.sourceMessage || '来源分块不存在'}
+                description="无法取得来源原文，以下仅展示案例摘要。"
+                style={{ marginTop: 10 }}
+              />
+            )}
+            {hasSourceOriginal && textBlock('来源原文', item.excerpt || '未提供原文')}
+            {isCase && (item.caseSummary || (!hasSourceOriginal && item.excerpt)) &&
+              textBlock('案例摘要', item.caseSummary || item.excerpt)}
           </div>
         );
       })}
