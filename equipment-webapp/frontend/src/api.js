@@ -261,6 +261,47 @@ export function fetchDashboard() {
   return api.get('/ledger/dashboard');
 }
 
+// ==================== 异常分析与人工审核 ====================
+export function registerAnomaly(body) {
+  return api.post('/analysis/anomalies', body);
+}
+export function fetchAnalysis(id) {
+  return api.get(`/analysis/anomalies/${id}`);
+}
+export function fetchAnalysisEvidence(id) {
+  return api.get(`/analysis/anomalies/${id}/evidence`);
+}
+export function analyzeAnomaly(id) {
+  return api.post(`/analysis/anomalies/${id}/analyze`);
+}
+export function generateAnomalyAdvice(id) {
+  return api.post(`/analysis/anomalies/${id}/advice`);
+}
+export function fetchReviewAdvice(id) {
+  return api.get(`/review/advice/${id}`);
+}
+export function acceptAdvice(id, body) {
+  return api.post(`/review/advice/${id}/accept`, body);
+}
+export function reviseAdvice(id, body) {
+  return api.post(`/review/advice/${id}/revise`, body);
+}
+export function rejectAdvice(id, body) {
+  return api.post(`/review/advice/${id}/reject`, body);
+}
+export function createAdviceDraft(id) {
+  return api.post(`/review/advice/${id}/draft`);
+}
+export function fetchReviewTasks() {
+  return api.get('/review/tasks');
+}
+export function fetchBusinessDrafts() {
+  return api.get('/review/drafts');
+}
+export function completeBusinessDraft(id, body) {
+  return api.post(`/review/drafts/${id}/complete`, body);
+}
+
 // ==================== 智能体 ====================
 export function agentChat(sessionId, message, templateCode) {
   return api.post('/agent/chat', { sessionId, message, templateCode });
@@ -270,6 +311,12 @@ export function agentConfirmProposal(sessionId, proposalId) {
 }
 export function agentCancelProposal(sessionId, proposalId) {
   return api.post('/agent/proposals/cancel', { sessionId, proposalId });
+}
+export function agentConfirmAction(sessionId, actionId) {
+  return api.post('/agent/actions/confirm', { sessionId, actionId });
+}
+export function agentCancelAction(sessionId, actionId) {
+  return api.post('/agent/actions/cancel', { sessionId, actionId });
 }
 export function agentBindTemplate(sessionId, templateCode) {
   return api.post('/agent/template-context', { sessionId, templateCode });

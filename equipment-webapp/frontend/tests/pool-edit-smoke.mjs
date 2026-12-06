@@ -2,19 +2,46 @@
 //
 // 安全说明：改单元格 / 校验 / 入库都是写数据库的操作。本测试用 CDP 请求拦截把这些写请求
 // 截下来并回假响应，页面流程完整走一遍，但**不会向数据库写入任何数据**。
-// 读接口（行、问题明细、批次）走真实后端，期望值直接问后端，不写死。
+// 读接口（行、问题明细、批次）同样使用 CDP 假响应，不依赖真实 8080。
 //
-// 用法：node frontend/tests/pool-edit-smoke.mjs   （需 5173 前端 + 8080 后端在运行）
+// 用法：node frontend/tests/pool-edit-smoke.mjs（只需隔离前端服务）
 import assert from 'node:assert/strict';
 import { withPage, wait } from './helpers/edge.mjs';
 
-const BASE = process.env.API_URL || 'http://127.0.0.1:8080';
-const api = async p => (await fetch(`${BASE}/api/ledger/${p}`)).json();
+const pageUrl = process.env.APP_URL || 'http://127.0.0.1:5183/';
 const RED = 'rgb(207, 19, 34)';
-
-// 找一个"有问题"的批次
-const all = await api('batches');
-const tplCode = process.env.POOL_TEMPLATE || 'YWJC-JX-02';
+const tplCode = 'YWJC-JX-02';
+const fields = ['设备位号', '设备名称', '设备编码', '专业', '运行状态', '检修日期', '检修内容', '检修人员', '备注'];
+const problemRow = {
+  id: 201, batchId: 2, batchNo: 'IMP-MOCK-002', rowNo: 2, checkStatus: 'error', issueCount: 1,
+  data: {
+    设备位号: 'P-201', 设备名称: '原油泵', 设备编码: 'EQ-P-201', 专业: '动设备', 运行状态: '在用',
+    检修日期: '2026-12-01', 检修内容: '检查机封', 检修人员: '专家一', 备注: '回归样例',
+  },
+};
+const importedRow = {
+  ...problemRow, id: 101, batchId: 1, batchNo: 'IMP-MOCK-001', rowNo: 1,
+  checkStatus: 'passed', issueCount: 0,
+};
+const all = [
+  { id: 2, batchNo: 'IMP-MOCK-002', templateCode: tplCode, fileName: '问题.xlsx', totalRows: 1, problemCount: 1, status: 'validated' },
+  { id: 1, batchNo: 'IMP-MOCK-001', templateCode: tplCode, fileName: '已入库.xlsx', totalRows: 1, problemCount: 0, status: 'imported' },
+];
+const rowsByBatch = {
+  2: { fields, content: [problemRow], total: 1, totalElements: 1, totalPages: 1 },
+  1: { fields, content: [importedRow], total: 1, totalElements: 1, totalPages: 1 },
+};
+const issuesByBatch = {
+  2: {
+    content: [{
+      id: 901, batchId: 2, rowNo: 2, fieldName: '设备位号', severity: '错误',
+      message: '设备位号不符合规则', currentValue: 'P-201', suggestedValue: null, status: 'OPEN',
+    }],
+    total: 1, totalElements: 1, totalPages: 1,
+  },
+  1: { content: [], total: 0, totalElements: 0, totalPages: 1 },
+};
+const templateRows = { fields, content: [problemRow, importedRow], total: 2, totalElements: 2, totalPages: 1 };
 const mine = all.filter(b => b.templateCode === tplCode);
 const batch = mine.find(b => b.problemCount > 0);
 assert.ok(batch, `${tplCode} 下应有一个带问题的批次才能测红字`);
@@ -48,29 +75,60 @@ await withPage(async (page) => {
     type: 'keyDown', key, code: key, windowsVirtualKeyCode: key === 'Enter' ? 13 : 27,
   });
 
-  // 写请求一律拦截：记录 + 假响应；问题明细请求可按需延迟（用来测"整行先红"）
+  // 所有读写 API 都由 CDP 接管；问题明细可按需延迟（用来测"整行先红"）。
   const writes = [];
+  const unexpectedWrites = [];
   let delayIssuesMs = 0;
-  page.onRequest(async ({ url, method, body, fulfill, cont }) => {
-    if (method === 'OPTIONS') return false;
-    if (/\/api\/ledger\/rows\/\d+\/field/.test(url)) {
+  page.onRequest(async ({ url, method, body, fulfill }) => {
+    if (!url.includes('/api/')) return false;
+    const p = new URL(url).pathname;
+    if (/\/api\/ledger\/rows\/\d+\/field/.test(p) && method === 'PUT') {
       writes.push({ kind: 'field', url, body: JSON.parse(body || '{}') });
       return (await fulfill({ ok: true }), true);
     }
-    if (/\/validate$/.test(url) || /\/validate-all$/.test(url)) {
+    if ((/\/validate$/.test(p) || /\/validate-all$/.test(p)) && method === 'POST') {
       writes.push({ kind: 'validate', url });
       return (await fulfill({ totalRows: batch.totalRows, problemCount: 0, error: 0, warning: 0 }), true);
     }
-    if (/\/promote/.test(url)) {
-      writes.push({ kind: 'promote', url });   // 测试不应该点到这里；真点了也只记录，不落库
+    if (/\/promote/.test(p) && method === 'POST') {
+      writes.push({ kind: 'promote', url });
       return (await fulfill({ inserted: 0, updated: 0 }), true);
     }
-    if (/\/issues\?/.test(url) && delayIssuesMs > 0) {
-      await wait(delayIssuesMs);
-      return (await cont(), true);
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+      unexpectedWrites.push({ method, path: p });
+      return (await fulfill({ message: '未声明写请求已拦截' }, 418), true);
     }
-    return false;
+
+    const batchMatch = p.match(/^\/api\/ledger\/batches\/(\d+)(?:\/(rows|issues))?$/);
+    let response = [];
+    if (p === '/api/ledger/batches') response = all;
+    else if (batchMatch && !batchMatch[2]) response = all.find(item => item.id === Number(batchMatch[1])) || null;
+    else if (batchMatch?.[2] === 'rows') response = rowsByBatch[Number(batchMatch[1])];
+    else if (batchMatch?.[2] === 'issues') {
+      if (delayIssuesMs > 0) await wait(delayIssuesMs);
+      response = issuesByBatch[Number(batchMatch[1])];
+    } else if (p === '/api/ledger/templates') {
+      response = [{ templateCode: tplCode, templateName: '检维修记录模板', category: '检维修' }];
+    } else if (p === '/api/ledger/template-data') {
+      response = [{ templateCode: tplCode, templateName: '检维修记录模板', category: '检维修', rowCount: 2, batchCount: 2, issueCount: 1 }];
+    } else if (p === `/api/ledger/templates/${tplCode}/rows`) response = templateRows;
+    else if (p === `/api/ledger/templates/${tplCode}/issues-all`) response = { content: [], total: 0, totalPages: 1 };
+    else if (p === '/api/ledger/rule-pack') {
+      response = {
+        templateCode: tplCode, templateName: '检维修记录模板', category: '检维修', dictTotal: 0,
+        fields: fields.map((name, index) => ({
+          id: index + 1, name, nameNorm: name, dataType: 'text', required: false, maxLength: 100, dictValues: 0,
+        })),
+        relations: [], conditions: [], specials: [], globals: { trim_text: true },
+      };
+    } else if (p === '/api/ledger/ref-domains') response = { statuses: [], specialties: [] };
+    else if (p === '/api/ledger/dicts') response = { values: [], items: [] };
+    else if (p === '/api/ledger/dashboard') response = { equipmentCount: 2, batchCount: 2, totalRows: 2, problemCount: 1, recentBatches: all };
+    await fulfill(response);
+    return true;
   });
+
+  await send('Page.navigate', { url: pageUrl });
 
   for (let i = 0; i < 40; i++) {
     if (await evaluate(`document.querySelectorAll('.app-sider .ant-menu-item').length`) >= 11) break;
@@ -99,10 +157,9 @@ await withPage(async (page) => {
   await until(`document.querySelectorAll('.app-content .ant-table-tbody tr.ant-table-row').length > 0`, '批次数据出现');
   await wait(1500);
 
-  // 期望值：直接问后端
-  const rows = await api(`batches/${batch.id}/rows?page=1&size=20&onlyIssues=false`);
-  const issues = await api(`batches/${batch.id}/issues?page=1&size=5000`);
-  const fields = (await api(`templates/${tplCode}/rows?page=1&size=1`)).fields;
+  // 期望值来自与 CDP 响应相同的显式测试夹具。
+  const rows = rowsByBatch[batch.id];
+  const issues = issuesByBatch[batch.id];
   const pageRows = rows.content;
   const pageRowNos = new Set(pageRows.map(r => r.rowNo));
   const first8 = fields.slice(0, 8);
@@ -227,7 +284,8 @@ await withPage(async (page) => {
 
   assert.deepEqual(page.errors.filter(Boolean), [], '浏览器不应有未捕获异常');
   assert.equal(writes.filter(w => w.kind === 'promote').length, 0, '测试不应触发入库');
+  assert.deepEqual(unexpectedWrites, [], '不应产生未声明的写请求');
   captured = { writes: writes.length, pairs: pairs.size, expanded: expanded.problemLabels, readOnlyChecked };
-}, { port: 9227 });
+}, { url: 'about:blank', port: 9227 });
 
 console.log(`Pool edit smoke passed: collapsed ${captured.pairs} red cell(s); expanded red field(s) [${captured.expanded.join(', ')}]; Esc cancels; Enter saves (all ${captured.writes} writes intercepted, 0 hit DB); early whole-row red; re-validate; imported read-only ${captured.readOnlyChecked ? 'checked' : '(no imported batch, skipped)'}.`);

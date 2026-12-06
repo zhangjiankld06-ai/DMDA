@@ -28,6 +28,11 @@ public class ReviewController {
     private final AdviceReviewService reviewService;
     private final BusinessDraftService draftService;
 
+    @GetMapping("/advice/{id}")
+    public Map<String, Object> advice(@PathVariable Long id) {
+        return reviewService.get(id);
+    }
+
     @PostMapping("/advice/{id}/accept")
     public RepairAdvice accept(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         return reviewService.accept(id, stringValue(body, "comment", true));
@@ -52,6 +57,11 @@ public class ReviewController {
     @GetMapping("/tasks")
     public List<ReviewTask> tasks() {
         return reviewService.tasks();
+    }
+
+    @GetMapping("/drafts")
+    public List<BusinessDraft> drafts() {
+        return draftService.list();
     }
 
     @PostMapping("/drafts/{id}/complete")

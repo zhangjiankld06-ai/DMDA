@@ -5,12 +5,13 @@ import { withPage, shotDir } from './helpers/edge.mjs';
 const pageUrl = process.env.APP_URL || 'http://127.0.0.1:5183/';
 const MENU_KEYS = [
   'flow', 'cockpit', 'pool', 'extract', 'master', 'verify', 'archive',
-  'stdlib', 'rules', 'know', 'logs', 'equipment-overview',
+  'stdlib', 'rules', 'know', 'logs', 'equipment-overview', 'analysis', 'review-tasks',
 ];
 const PAGE_TITLES = {
   flow: '流程总览', cockpit: '总览驾驶舱', pool: '数据池', extract: '识别与抽取',
   master: '设备主数据', verify: '补齐与确认', archive: '入库与追溯', stdlib: '字段标准库',
   rules: '规则库', know: '知识中心', logs: '运行日志', 'equipment-overview': '设备全景',
+  analysis: '异常处置', 'review-tasks': '审核任务',
 };
 const PAGE_MARKERS = {
   flow: `document.body.innerText.includes('台账生成链路')`,
@@ -25,6 +26,8 @@ const PAGE_MARKERS = {
   know: `!!document.querySelector('.knowledge-center')`,
   logs: `document.body.innerText.includes('批次运行轨迹')`,
   'equipment-overview': `!!document.querySelector('.equipment-overview-id input')`,
+  analysis: `!!document.querySelector('.analysis-page')`,
+  'review-tasks': `!!document.querySelector('.review-tasks-page')`,
 };
 
 await withPage(async (page) => {
@@ -124,20 +127,20 @@ await withPage(async (page) => {
 
   await page.send('Page.navigate', { url: pageUrl });
   for (let i = 0; i < 40; i++) {
-    if (await evaluate(`document.querySelectorAll('.app-sider .ant-menu-item').length`) >= 12) break;
+    if (await evaluate(`document.querySelectorAll('.app-sider .ant-menu-item').length`) >= 14) break;
     await wait(250);
   }
   await wait(800);
 
-  // 1. 原有 11 项顺序不变，设备全景追加在最后；上传仍不是菜单。
+  // 1. 原有 12 项顺序不变，异常处置与审核任务追加在最后；上传仍不是菜单。
   const keys = await menuKeys();
-  assert.deepEqual(keys, MENU_KEYS, '侧栏应保留原有 11 项并在末尾新增设备全景');
+  assert.deepEqual(keys, MENU_KEYS, '侧栏应保留原有 12 项并在末尾新增异常处置与审核任务');
   assert.ok(!keys.includes('upload'), '侧栏不应再有"资料上传"');
   assert.equal(keys.slice(0, 4).join(','), 'flow,cockpit,pool,extract');
   assert.ok(keys.indexOf('pool') < keys.indexOf('extract'), '数据池应在识别与抽取上方');
   assert.equal(await evaluate(`document.body.innerText.includes('资料上传')`), false, '初始页面不应出现"资料上传"');
 
-  // 2. 逐页打开全部 12 个菜单，验证各自真实页面标记而不是只看菜单 DOM。
+  // 2. 逐页打开全部 14 个菜单，验证各自真实页面标记而不是只看菜单 DOM。
   const opened = [];
   for (const key of MENU_KEYS) {
     await evaluate(`document.querySelector('.app-sider [data-menu-id$="-${key}"]').click()`);
@@ -150,7 +153,7 @@ await withPage(async (page) => {
 
   // 清除逐页浏览产生的批次上下文，再独立验证上传弹窗和数据池交互。
   await page.send('Page.navigate', { url: pageUrl });
-  await until(`document.querySelectorAll('.app-sider .ant-menu-item').length === 12`, '重新加载后菜单未就绪');
+  await until(`document.querySelectorAll('.app-sider .ant-menu-item').length === 14`, '重新加载后菜单未就绪');
   await wait(500);
 
   // 3. 新设备全景入口稳定，不触发任何写请求。
@@ -266,7 +269,7 @@ await withPage(async (page) => {
 
   assert.deepEqual(writes, [], '菜单回归不应产生任何写请求');
   assert.deepEqual(page.errors.filter(Boolean), [], '浏览器不应有未捕获异常');
-  console.log(`Frontend smoke passed: opened and verified ${opened.length} pages individually; existing 11 menus keep order; equipment overview added.`);
+  console.log(`Frontend smoke passed: opened and verified ${opened.length} pages individually; existing 12 menus keep order; analysis and review tasks added.`);
   console.log(`Pool passed: fuzzy search -> ${tplCode}, default newest, batch switching and all-batches merge (${ov.rowCount} rows).`);
   console.log('Screenshots:', shotDir);
 }, { url: 'about:blank', port: 9224 });

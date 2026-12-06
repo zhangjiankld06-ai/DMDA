@@ -19,11 +19,14 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -58,6 +61,26 @@ public class BusinessDraftService {
         this.auditService = auditService;
         this.objectMapper = objectMapper;
         this.transactions = new TransactionTemplate(transactionManager);
+    }
+
+    @Transactional(readOnly = true)
+    public List<BusinessDraft> list() {
+        requireReviewer();
+        List<BusinessDraft> visible = new ArrayList<>();
+        List<BusinessDraft> all = new ArrayList<>(draftRepository.findAll());
+        all.sort((left, right) -> Long.compare(right.getId(), left.getId()));
+        for (BusinessDraft draft : all) {
+            try {
+                loadAuthorizedAdvice(draft.getAdviceId(), false);
+                visible.add(draft);
+            } catch (ResponseStatusException e) {
+                if (e.getStatusCode().value() != HttpStatus.FORBIDDEN.value()
+                        && e.getStatusCode().value() != HttpStatus.NOT_FOUND.value()) {
+                    throw e;
+                }
+            }
+        }
+        return visible;
     }
 
     public BusinessDraft createDraft(Long adviceId) {

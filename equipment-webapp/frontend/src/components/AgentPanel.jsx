@@ -2,7 +2,8 @@ import React, { useRef, useState, useEffect } from 'react';
 import { Input, Button, Tag, Space, Alert } from 'antd';
 import { SendOutlined, RobotOutlined, ToolOutlined, ClearOutlined } from '@ant-design/icons';
 import {
-  agentBindTemplate, agentCancelProposal, agentChat, agentConfirmProposal, agentNewSession,
+  agentBindTemplate, agentCancelAction, agentCancelProposal, agentChat, agentConfirmAction,
+  agentConfirmProposal, agentNewSession,
 } from '../api';
 
 const CHIPS = [
@@ -27,13 +28,15 @@ export default function AgentPanel({
   const [loading, setLoading] = useState(false);
   const [sessionId, setSessionId] = useState(null);
   const [proposal, setProposal] = useState(null);
+  const [pendingAction, setPendingAction] = useState(null);
+  const [pendingActionError, setPendingActionError] = useState('');
   const bodyRef = useRef(null);
   const lastTemplateRef = useRef(currentTemplateCode);
   const requestSeq = useRef(0);
 
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
-  }, [messages, loading, proposal]);
+  }, [messages, loading, proposal, pendingAction]);
 
   useEffect(() => {
     if (lastTemplateRef.current === currentTemplateCode) return;
@@ -65,6 +68,8 @@ export default function AgentPanel({
       const d = r.data;
       setSessionId(d.sessionId);
       setProposal(d.pendingProposal || null);
+      setPendingAction(d.pendingAction ? { ...d.pendingAction, status: 'PENDING' } : null);
+      setPendingActionError('');
       setMessages((m) => [...m, {
         who: 'agent',
         text: d.reply,
@@ -129,6 +134,60 @@ export default function AgentPanel({
     }
   };
 
+  const confirmAction = async () => {
+    if (!pendingAction || loading) return;
+    if (pendingAction.status !== 'PENDING') {
+      setPendingActionError(`操作当前状态为 ${pendingAction.status}，不能重复确认。`);
+      return;
+    }
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    setPendingActionError('');
+    try {
+      const r = await agentConfirmAction(sessionId, pendingAction.id);
+      if (seq !== requestSeq.current) return;
+      const status = r.data.status || 'SUCCESS';
+      setPendingAction({ ...pendingAction, status, result: r.data.result });
+      setMessages((items) => [...items, {
+        who: 'agent',
+        text: status === 'SUCCESS'
+          ? `待确认操作 ${pendingAction.id} 已执行成功。服务端会拒绝重复确认。`
+          : `待确认操作 ${pendingAction.id} 执行失败：${r.data.result || '未知错误'}`,
+      }]);
+    } catch (e) {
+      if (seq !== requestSeq.current) return;
+      setPendingActionError('确认失败：' + (e.response?.data?.message || e.message));
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
+    }
+  };
+
+  const cancelAction = async () => {
+    if (!pendingAction || loading) return;
+    if (pendingAction.status !== 'PENDING') {
+      setPendingActionError(pendingAction.status === 'CANCELLED'
+        ? '操作已取消，不能重复取消。'
+        : `操作当前状态为 ${pendingAction.status}，不能取消。`);
+      return;
+    }
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    setPendingActionError('');
+    try {
+      const r = await agentCancelAction(sessionId, pendingAction.id);
+      if (seq !== requestSeq.current) return;
+      setPendingAction({ ...pendingAction, status: r.data.status || 'CANCELLED' });
+      setMessages((items) => [...items, {
+        who: 'agent', text: `待确认操作 ${pendingAction.id} 已取消，未执行任何业务写入。`,
+      }]);
+    } catch (e) {
+      if (seq !== requestSeq.current) return;
+      setPendingActionError('取消失败：' + (e.response?.data?.message || e.message));
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
+    }
+  };
+
   const reset = async () => {
     const seq = ++requestSeq.current;
     const previous = sessionId;
@@ -144,11 +203,13 @@ export default function AgentPanel({
       setSessionId(null);
     }
     setProposal(null);
+    setPendingAction(null);
+    setPendingActionError('');
     setMessages([{
       who: 'agent',
       text: invalidated
-        ? '已开启新会话，上一个会话的待确认模板方案已作废。有什么要处理的？'
-        : '本地已开启新会话，但旧会话方案作废请求失败；旧方案不会在本页面继续确认。',
+        ? '已开启新会话，上一个会话的待确认模板方案和通用操作已作废。有什么要处理的？'
+        : '本地已开启新会话，但旧会话方案和操作作废请求失败；旧项目不会在本页面继续确认。',
     }]);
   };
 
@@ -198,6 +259,41 @@ export default function AgentPanel({
       </div>
 
       <div className="agent-footer">
+        {pendingAction && (
+          <div className="pending-action-card" data-action-id={pendingAction.id} style={{
+            border: '1px solid #91caff', background: '#e6f4ff', borderRadius: 6,
+            padding: 12, marginBottom: 10, fontSize: 12,
+          }}>
+            <Alert
+              type="info" showIcon message="待确认的通用写操作"
+              description={`${pendingAction.id} · 确认前不会执行；与模板修改方案使用不同接口和标识。`}
+              style={{ marginBottom: 8, padding: 0, background: 'transparent', border: 0 }}
+            />
+            <div style={{ marginBottom: 6 }}>
+              <Tag className="agent-action-status" color={pendingAction.status === 'SUCCESS' ? 'green' : pendingAction.status === 'CANCELLED' ? 'default' : 'blue'}>
+                {pendingAction.status}
+              </Tag>
+              <b>{pendingAction.tool}</b>
+            </div>
+            <div style={{ marginBottom: 6 }}><b>摘要：</b>{pendingAction.summary || '—'}</div>
+            <div style={{ marginBottom: 6 }}><b>参数：</b>
+              <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', margin: '4px 0 0' }}>
+                {JSON.stringify(pendingAction.args || {}, null, 2)}
+              </pre>
+            </div>
+            <div style={{ marginBottom: 10 }}><b>过期时间：</b>{pendingAction.expiresAt || '—'}</div>
+            {pendingAction.result && (
+              <div style={{ maxHeight: 90, overflow: 'auto', marginBottom: 8 }}><b>执行结果：</b>{pendingAction.result}</div>
+            )}
+            {pendingActionError && (
+              <Alert className="pending-action-error" type="warning" showIcon message={pendingActionError} style={{ marginBottom: 8 }} />
+            )}
+            <Space>
+              <Button type="primary" size="small" loading={loading} onClick={confirmAction}>确认执行</Button>
+              <Button size="small" disabled={loading} onClick={cancelAction}>取消操作</Button>
+            </Space>
+          </div>
+        )}
         {proposal && (
           <div className="template-proposal" style={{
             border: '1px solid #ffe58f', background: '#fffbe6', borderRadius: 6,

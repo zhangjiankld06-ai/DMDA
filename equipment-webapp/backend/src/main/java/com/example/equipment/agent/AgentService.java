@@ -1,6 +1,8 @@
 package com.example.equipment.agent;
 
 import com.example.equipment.entity.Equipment;
+import com.example.equipment.analysis.service.AnomalyAnalysisService;
+import com.example.equipment.knowledge.service.KnowledgeSearchService;
 import com.example.equipment.ledger.entity.*;
 import com.example.equipment.ledger.repository.AgentMessageRepository;
 import com.example.equipment.ledger.repository.AgentSessionRepository;
@@ -44,6 +46,8 @@ public class AgentService {
     private final AgentTemplateProposalService templateProposalService;
     private final AgentToolExecutionGuard executionGuard;
     private final AgentPendingActionService pendingActionService;
+    private final KnowledgeSearchService knowledgeSearchService;
+    private final AnomalyAnalysisService analysisService;
     private final PlatformAuditService auditService;
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -339,6 +343,23 @@ public class AgentService {
         t.put("get_stats", tool("获取设备主数据总览统计（总数/特种设备/高危泵/专业分布/状态分布）",
                 props(Map.of()),
                 args -> toJson(statsService.getStats())));
+
+        t.put("search_knowledge", tool("检索当前用户设备范围内已发布知识、历史案例与原文引用（只读）",
+                props(Map.of(
+                        "equipmentId", Map.of("type", "integer", "description", "设备ID"),
+                        "query", Map.of("type", "string", "description", "异常现象或检索关键词"),
+                        "limit", Map.of("type", "integer", "description", "最多返回条数，建议5，最大20"))),
+                args -> {
+                    Long equipmentId = Long.parseLong(String.valueOf(args.get("equipmentId")));
+                    String query = str(args.get("query"));
+                    int limit = args.get("limit") == null ? 5 : Integer.parseInt(String.valueOf(args.get("limit")));
+                    limit = Math.max(1, Math.min(20, limit));
+                    return toJson(knowledgeSearchService.search(equipmentId, query, limit));
+                }));
+
+        t.put("get_analysis", tool("读取异常事件的分析状态、证据、案例、建议版本与审核状态（只读）",
+                props(Map.of("anomalyId", Map.of("type", "integer", "description", "异常事件ID"))),
+                args -> toJson(analysisService.get(Long.parseLong(String.valueOf(args.get("anomalyId")))))));
 
         t.put("list_dict_values", tool("查询某模板某字段的完整字典允许值（规则包严格匹配口径）",
                 props(Map.of(
@@ -649,7 +670,7 @@ public class AgentService {
     private String systemPrompt(AgentSession session) {
         StringBuilder sb = new StringBuilder();
         sb.append("你是「设备完整性 · 智能台账生成智能体」，服务于大庆炼化设备主数据管理。\n")
-                .append("你的能力：查询设备主数据、校验台账批次（49 套模板的真实规则包）、生成校验报告、修正数据池字段、确认入库、查看规则包。\n\n")
+                .append("你的能力：查询设备主数据、检索已发布知识与引用、读取异常分析、校验台账批次（49 套模板的真实规则包）、生成校验报告、修正数据池字段、确认入库、查看规则包。\n\n")
                 .append("工作准则：\n")
                 .append("1. 数据必须来自工具返回结果，严禁编造数字；工具没给的数据就说不知道。\n")
                 .append("2. 涉及批次操作时，如果用户没说批次，先调 list_batches 看最近的批次；有明确上下文就直接用。\n")
@@ -660,7 +681,8 @@ public class AgentService {
                 .append("7. 回答用中文，简洁，必要时用列表或表格；不要输出 JSON 原文。\n")
                 .append("8. 修改当前模板时只能调用 propose_template_patch 生成方案。先用 list_rules 获取真实 fieldId，"
                         + "再复述你对用户要求的理解和前后差异，请用户回复「确认修改」。未确认前不得声称已经保存。\n")
-                .append("9. 模板编码、字段名不可改，不删除模板或字段；模板保存后不会自动重新校验、入库或修改历史行。\n");
+                .append("9. 模板编码、字段名不可改，不删除模板或字段；模板保存后不会自动重新校验、入库或修改历史行。\n")
+                .append("10. search_knowledge 与 get_analysis 只读。历史案例不是当前诊断；证据不足或降级时必须如实说明，审核和草稿只能在专用页面由用户操作。\n");
         if (session.getCurrentBatchId() != null) {
             sb.append("\n当前会话上下文：正在处理的批次 ID = ").append(session.getCurrentBatchId()).append("。\n");
         }

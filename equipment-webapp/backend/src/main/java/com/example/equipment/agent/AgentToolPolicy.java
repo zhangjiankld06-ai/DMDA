@@ -31,6 +31,13 @@ public final class AgentToolPolicy {
                     "keyword", type("string"), "specialty", type("string"),
                     "status", type("string"), "grade", type("string")));
             case "get_stats" -> read(name, "获取设备主数据总览统计", Map.of());
+            case "search_knowledge" -> scopedRead(name, "检索当前用户设备范围内已发布知识与引用", Map.of(
+                    "equipmentId", type("integer"), "query", type("string"), "limit", type("integer")));
+            case "get_analysis" -> scopedRead(name, "读取当前用户设备范围内的异常分析、证据与建议状态", Map.of(
+                    "anomalyId", type("integer")));
+            case "create_business_draft" -> spec(name, "生成平台内部业务草稿", true,
+                    com.example.equipment.platform.access.PlatformAccessService.KNOWLEDGE_REVIEW,
+                    "EXPLICIT_CONFIRM", Map.of("adviceId", type("integer")));
             case "list_dict_values" -> read(name, "查询模板字段字典允许值", Map.of(
                     "templateCode", type("string"), "fieldName", type("string")));
             case "list_rules" -> read(name, "查看模板规则包摘要", Map.of(
@@ -44,6 +51,11 @@ public final class AgentToolPolicy {
 
     private static AgentToolSpec read(String name, String purpose, Map<String, Object> properties) {
         return spec(name, purpose, false, "READ_ALL", "NONE", properties);
+    }
+
+    private static AgentToolSpec scopedRead(String name, String purpose, Map<String, Object> properties) {
+        return spec(name, purpose, false,
+                com.example.equipment.platform.access.PlatformAccessService.EQUIPMENT_READ, "NONE", properties);
     }
 
     private static AgentToolSpec write(String name, String purpose, String permission,

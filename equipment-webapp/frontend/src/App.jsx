@@ -4,7 +4,7 @@ import {
   ApartmentOutlined, DashboardOutlined, ScanOutlined,
   DatabaseOutlined, TableOutlined, CheckCircleOutlined, HistoryOutlined,
   ProfileOutlined, SafetyCertificateOutlined, ReadOutlined, FileSearchOutlined,
-  RobotOutlined, DeploymentUnitOutlined,
+  RobotOutlined, DeploymentUnitOutlined, WarningOutlined, AuditOutlined,
 } from '@ant-design/icons';
 
 import FlowPage from './pages/FlowPage';
@@ -20,6 +20,8 @@ import StdlibPage from './pages/StdlibPage';
 import RulesPage from './pages/RulesPage';
 import KnowPage from './pages/KnowPage';
 import EquipmentOverviewPage from './pages/EquipmentOverviewPage';
+import AnalysisPage from './pages/AnalysisPage';
+import ReviewTasksPage from './pages/ReviewTasksPage';
 import LogsPage from './pages/LogsPage';
 import AgentPanel from './components/AgentPanel';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -46,6 +48,8 @@ const MENU = [
       { key: 'know', label: '知识沉淀', icon: <ReadOutlined /> },
       { key: 'logs', label: '运行日志', icon: <FileSearchOutlined /> },
       { key: 'equipment-overview', label: '设备全景', icon: <DeploymentUnitOutlined /> },
+      { key: 'analysis', label: '异常处置', icon: <WarningOutlined /> },
+      { key: 'review-tasks', label: '审核任务', icon: <AuditOutlined /> },
     ],
   },
 ];
@@ -63,6 +67,8 @@ const TITLES = {
   know: ['知识中心', '文档登记、案例审核发布、已发布知识检索与原文引用'],
   logs: ['运行日志', '批次轨迹与入库留痕全量记录'],
   'equipment-overview': ['设备全景', '查看受限设备主对象与外部系统编码映射'],
+  analysis: ['异常处置', '登记异常、核验证据与案例、生成带引用建议并完成人工处置'],
+  'review-tasks': ['审核任务', '审核建议版本、管理平台内部草稿并记录执行反馈'],
 };
 
 export default function App() {
@@ -143,6 +149,8 @@ export default function App() {
       );
       case 'logs': return <LogsPage />;
       case 'equipment-overview': return <EquipmentOverviewPage />;
+      case 'analysis': return <AnalysisPage />;
+      case 'review-tasks': return <ReviewTasksPage />;
       default: return <CockpitPage onGo={go} />;
     }
   };

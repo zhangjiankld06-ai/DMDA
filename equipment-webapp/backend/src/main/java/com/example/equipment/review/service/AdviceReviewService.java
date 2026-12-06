@@ -116,6 +116,17 @@ public class AdviceReviewService {
     }
 
     @Transactional(readOnly = true)
+    public Map<String, Object> get(Long adviceId) {
+        requireReviewer();
+        ReviewContext context = loadAuthorizedAdvice(adviceId, false);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("advice", context.advice());
+        result.put("anomaly", context.anomaly());
+        result.put("report", context.report());
+        return result;
+    }
+
+    @Transactional(readOnly = true)
     public List<ReviewTask> tasks() {
         requireReviewer();
         List<ReviewTask> visible = new ArrayList<>();
@@ -201,7 +212,7 @@ public class AdviceReviewService {
         AnomalyEvent anomaly = anomalyRepository.findById(report.getAnomalyId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "建议关联数据不可用"));
         accessService.requireEquipmentRead(anomaly.getEquipmentId());
-        return new ReviewContext(advice, anomaly);
+        return new ReviewContext(advice, report, anomaly);
     }
 
     private PlatformUser requireReviewer() {
@@ -232,5 +243,5 @@ public class AdviceReviewService {
         return id == null ? null : String.valueOf(id);
     }
 
-    private record ReviewContext(RepairAdvice advice, AnomalyEvent anomaly) { }
+    private record ReviewContext(RepairAdvice advice, AnalysisReport report, AnomalyEvent anomaly) { }
 }

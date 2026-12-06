@@ -1,6 +1,8 @@
 package com.example.equipment.agent;
 
 import com.example.equipment.ledger.entity.AgentSession;
+import com.example.equipment.analysis.service.AnomalyAnalysisService;
+import com.example.equipment.knowledge.service.KnowledgeSearchService;
 import com.example.equipment.ledger.repository.AgentMessageRepository;
 import com.example.equipment.ledger.repository.AgentSessionRepository;
 import com.example.equipment.ledger.service.LedgerService;
@@ -452,7 +454,8 @@ class AgentToolExecutionSecurityTest {
         }
         AgentService service = new AgentService(llm, ledgerService, mock(EquipmentService.class),
                 mock(StatsService.class), mock(EquipmentRepository.class), sessionRepo,
-                mock(AgentMessageRepository.class), packageService, proposals, guard, pendingActions, auditService);
+                mock(AgentMessageRepository.class), packageService, proposals, guard, pendingActions,
+                mock(KnowledgeSearchService.class), mock(AnomalyAnalysisService.class), auditService);
         ReflectionTestUtils.setField(service, "maxRounds", 2);
         return service;
     }

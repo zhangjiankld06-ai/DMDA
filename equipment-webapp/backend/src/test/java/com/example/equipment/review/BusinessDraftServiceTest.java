@@ -41,6 +41,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -303,6 +304,32 @@ class BusinessDraftServiceTest {
     }
 
     @Test
+    void draftListIsServerScopedAndExcludesForeignAdvice() {
+        BusinessDraft visible = draft("DRAFT");
+        BusinessDraft foreign = draft("DRAFT");
+        foreign.setId(301L);
+        foreign.setAdviceId(8L);
+        when(draftRepo.findAll()).thenReturn(List.of(foreign, visible));
+        givenAdvice("ACCEPTED");
+        RepairAdvice foreignAdvice = new RepairAdvice();
+        foreignAdvice.setId(8L);
+        foreignAdvice.setAnalysisId(101L);
+        when(adviceRepo.findById(8L)).thenReturn(Optional.of(foreignAdvice));
+        when(reportRepo.findById(101L)).thenReturn(Optional.of(report(101L, 11L)));
+        when(anomalyRepo.findById(11L)).thenReturn(Optional.of(anomaly(11L, 8L)));
+        BusinessDraftService emptyScope = service(new PlatformUser(
+                "expert-01", "设备专家", Set.of("EXPERT"), Set.of()));
+
+        assertEquals(403, statusOf(assertThrows(ResponseStatusException.class, emptyScope::list)));
+        verify(draftRepo, never()).findAll();
+
+        List<BusinessDraft> result = service(expert()).list();
+
+        assertEquals(List.of(visible), result);
+        assertFalse(result.contains(foreign));
+    }
+
+    @Test
     void controllerRejectsObjectsArraysNumbersAndBooleansForStringFields() throws Exception {
         AdviceReviewService reviews = mock(AdviceReviewService.class);
         BusinessDraftService drafts = mock(BusinessDraftService.class);
@@ -365,6 +392,7 @@ class BusinessDraftServiceTest {
         BusinessDraft draft = draft("DRAFT");
         when(drafts.createDraft(7L)).thenReturn(draft);
         when(drafts.completeDraft(300L, "执行完成")).thenReturn(draft);
+        when(drafts.list()).thenReturn(List.of(draft));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReviewController(reviews, drafts)).build();
 
         mvc.perform(post("/api/review/advice/7/draft").contentType("application/json")
@@ -373,6 +401,8 @@ class BusinessDraftServiceTest {
         mvc.perform(post("/api/review/drafts/300/complete").contentType("application/json")
                         .content("{\"executionResult\":\"执行完成\",\"createdBy\":\"attacker\"}"))
                 .andExpect(status().isOk());
+        mvc.perform(get("/api/review/drafts"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(300));
         verify(drafts).createDraft(7L);
         verify(drafts).completeDraft(300L, "执行完成");
         verifyNoInteractions(reviews);

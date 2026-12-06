@@ -23,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -215,6 +216,22 @@ class AdviceReviewServiceTest {
     }
 
     @Test
+    void adviceDetailIsReadOnlyAndFailsClosedForForeignEquipment() {
+        RepairAdvice advice = givenAdvice("ACCEPTED");
+        when(adviceRepo.findById(7L)).thenReturn(Optional.of(advice));
+
+        Map<String, Object> detail = service(expert()).get(7L);
+
+        assertSame(advice, detail.get("advice"));
+        assertEquals(10L, ((AnomalyEvent) detail.get("anomaly")).getId());
+        assertEquals(100L, ((AnalysisReport) detail.get("report")).getId());
+        PlatformUser foreign = new PlatformUser("expert-02", "其他专家", Set.of("EXPERT"), Set.of(8L));
+        assertEquals(403, statusOf(assertThrows(ResponseStatusException.class,
+                () -> service(foreign).get(7L))));
+        verify(adviceRepo, never()).save(any());
+    }
+
+    @Test
     void controllerExposesReviewRoutesWithoutBindingReviewerIdentity() throws Exception {
         AdviceReviewService reviews = mock(AdviceReviewService.class);
         BusinessDraftService drafts = mock(BusinessDraftService.class);
@@ -225,6 +242,7 @@ class AdviceReviewServiceTest {
         when(reviews.revise(7L, "修订建议", "重新提交")).thenReturn(revised);
         when(reviews.reject(7L, "不采纳")).thenReturn(advice);
         when(reviews.tasks()).thenReturn(List.of(task));
+        when(reviews.get(7L)).thenReturn(Map.of("advice", advice));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReviewController(reviews, drafts)).build();
 
         mvc.perform(post("/api/review/advice/7/accept").contentType("application/json")
@@ -238,6 +256,8 @@ class AdviceReviewServiceTest {
                 .andExpect(status().isOk());
         mvc.perform(get("/api/review/tasks"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(70));
+        mvc.perform(get("/api/review/advice/7"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.advice.id").value(7));
 
         verify(reviews).accept(7L, "同意");
         verify(reviews).revise(7L, "修订建议", "重新提交");
