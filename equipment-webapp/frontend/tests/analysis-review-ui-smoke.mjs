@@ -8,6 +8,9 @@ await withPage(async (page) => {
   const writes = [];
   const reads = [];
   const rejectedWrites = [];
+  const actionConfirmRequests = [];
+  const actionCancelRequests = [];
+  const actionExpiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   let failNextComplete900 = true;
   const evidence = [
     {
@@ -61,13 +64,15 @@ await withPage(async (page) => {
       updatedAt: '2026-12-06T10:05:00', completedAt: null,
     },
     {
-      id: 901, adviceId: 503, adviceVersion: 3, draftType: 'REPAIR_ADVICE',
+      id: 901, adviceId: 504, adviceVersion: 1, draftType: 'REPAIR_ADVICE',
       contentJson: JSON.stringify({ anomalyId: 501, eventNo: 'ANOM-501', equipmentId: 7, content: '审核任务页既有内部草稿' }),
-      status: 'DRAFT', externalReference: null, idempotencyKey: 'advice:503:version:3:retry', lastError: '上次执行反馈失败',
+      status: 'DRAFT', externalReference: null, idempotencyKey: 'advice:504:version:1', lastError: '上次执行反馈失败',
       executionResult: null, createdBy: 'expert-01', createdAt: '2026-12-06T09:00:00',
       updatedAt: '2026-12-06T09:00:00', completedAt: null,
     },
   ];
+  const draftVersionKeys = drafts.map(item => `${item.adviceId}:${item.adviceVersion}`);
+  assert.equal(new Set(draftVersionKeys).size, drafts.length, '草稿 mock 必须遵守 adviceId+adviceVersion 唯一键');
   const tasks = [
     {
       id: 703, targetType: 'REPAIR_ADVICE', targetId: 503, reviewerId: 'expert-01', status: 'ACCEPTED',
@@ -177,8 +182,13 @@ await withPage(async (page) => {
           ...common, reply: '写操作已暂存，请确认。', toolCalls: [{ name: 'validate_batch', args: { batchId: 1 }, result: '等待确认' }],
           pendingAction: {
             id: 'action-1', sessionId: 'agent-session', tool: 'validate_batch', args: { batchId: 1 },
-            summary: '执行批次规则校验并保存问题明细；参数：{"batchId":1}', expiresAt: '2026-12-06T23:59:00',
+            summary: '执行批次规则校验并保存问题明细；参数：{"batchId":1}', expiresAt: actionExpiresAt,
           },
+        };
+      } else if (request.message === '后续只读查询') {
+        response = {
+          ...common, reply: '后续只读查询完成，没有新的待确认操作。',
+          toolCalls: [{ name: 'list_issues', args: { batchId: 1 }, result: '只读结果' }],
         };
       } else if (request.message === '修正数据') {
         response = {
@@ -186,7 +196,7 @@ await withPage(async (page) => {
           pendingAction: {
             id: 'action-2', sessionId: 'agent-session', tool: 'fix_row',
             args: { batchId: 1, rowNo: 15, field: '位号', value: 'P-102' },
-            summary: '修正并保存数据池行字段', expiresAt: '2026-12-06T23:59:00',
+            summary: '修正并保存数据池行字段', expiresAt: actionExpiresAt,
           },
         };
       } else {
@@ -198,15 +208,32 @@ await withPage(async (page) => {
           },
           pendingAction: {
             id: 'action-3', sessionId: 'agent-session', tool: 'promote_batch', args: { batchId: 1 },
-            summary: '将批次数据正式写入台账', expiresAt: '2026-12-06T23:59:00',
+            summary: '将批次数据正式写入台账', expiresAt: actionExpiresAt,
           },
         };
       }
     } else if (p === '/api/agent/actions/confirm' && method === 'POST') {
-      response = { actionId: 'action-1', tool: 'validate_batch', status: 'SUCCESS', result: '{"issues":0}' };
+      const request = JSON.parse(body || '{}');
+      actionConfirmRequests.push(request);
+      if (request.sessionId !== 'agent-session' || request.actionId !== 'action-1') {
+        response = { message: '待确认操作不属于当前会话或用户' };
+        httpStatus = 403;
+      } else {
+        assert.deepEqual(request, { sessionId: 'agent-session', actionId: 'action-1' });
+        response = { actionId: 'action-1', tool: 'validate_batch', status: 'SUCCESS', result: '{"issues":0}' };
+      }
     } else if (p === '/api/agent/actions/cancel' && method === 'POST') {
-      response = { actionId: 'action-2', status: 'CANCELLED' };
+      const request = JSON.parse(body || '{}');
+      actionCancelRequests.push(request);
+      if (request.sessionId !== 'agent-session' || request.actionId !== 'action-2') {
+        response = { message: '待确认操作不属于当前会话或用户' };
+        httpStatus = 403;
+      } else {
+        assert.deepEqual(request, { sessionId: 'agent-session', actionId: 'action-2' });
+        response = { actionId: 'action-2', status: 'CANCELLED' };
+      }
     } else if (p === '/api/agent/proposals/confirm' && method === 'POST') {
+      assert.deepEqual(JSON.parse(body || '{}'), { sessionId: 'agent-session', proposalId: 'proposal-1' });
       response = { templateCode: 'T-1', changeCount: 1 };
     } else if (p === '/api/agent/session' && method === 'POST') response = { sessionId: 'new-agent-session' };
     else if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
@@ -335,10 +362,14 @@ await withPage(async (page) => {
   // 通用 pendingAction 只展示时不执行；确认、取消及重复操作均有可见状态。
   await sendAgent('校验最新批次');
   await until(`document.querySelector('.pending-action-card')?.textContent.includes('action-1')`, '通用待确认操作未展示');
-  assert.ok(await page.evaluate(`document.querySelector('.pending-action-card').innerText.includes('2026-12-06T23:59:00')`));
+  assert.ok(await page.evaluate(`document.querySelector('.pending-action-card').innerText.includes(${JSON.stringify(actionExpiresAt)})`));
   assert.ok(await page.evaluate(`document.querySelector('.pending-action-card').innerText.includes('batchId')`));
   assert.equal(writes.some(item => item.path === '/api/agent/actions/confirm'), false, '确认前不得调用通用执行入口');
   assert.equal(writes.some(item => item.path.includes('/validate')), false, '确认前不得直接执行批次校验');
+  await sendAgent('后续只读查询');
+  await until(`document.body.innerText.includes('后续只读查询完成，没有新的待确认操作')`, '后续对话未返回');
+  await until(`document.querySelector('.pending-action-card')?.textContent.includes('action-1')`, '后续无 pendingAction 的响应不得清空尚未确认卡片');
+  assert.equal(actionConfirmRequests.length, 0, '后续只读对话不得隐式确认保留的 action');
   await clickButton('确认执行', `document.querySelector('.pending-action-card')`);
   await until(`document.querySelector('.agent-action-status')?.textContent.includes('SUCCESS')`, '通用操作成功状态未展示');
   assert.equal(writes.filter(item => item.path === '/api/agent/actions/confirm').length, 1);
@@ -360,12 +391,49 @@ await withPage(async (page) => {
   // 模板 proposal 与通用 action 同屏时仍各走各的 ID 和接口，不能互认。
   await sendAgent('模板与批次');
   await until(`document.querySelector('.pending-action-card')?.textContent.includes('action-3') && !!document.querySelector('.template-proposal')`, '两类待确认卡片未分别展示');
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 560, deviceScaleFactor: 1, mobile: false });
+  await page.wait(300);
+  const footerLayout = await page.evaluate(`(() => {
+    const footer = document.querySelector('.agent-footer');
+    const style = getComputedStyle(footer);
+    const rect = footer.getBoundingClientRect();
+    return {
+      maxHeight: style.maxHeight, overflowY: style.overflowY,
+      clientHeight: footer.clientHeight, scrollHeight: footer.scrollHeight,
+      bottom: rect.bottom, viewportHeight: innerHeight,
+    };
+  })()`);
+  assert.notEqual(footerLayout.maxHeight, 'none', '双卡片时 footer 必须有合理最大高度');
+  assert.ok(['auto', 'scroll'].includes(footerLayout.overflowY), 'footer 必须支持纵向滚动');
+  assert.ok(footerLayout.scrollHeight > footerLayout.clientHeight, '560px 矮屏双卡片应产生可滚动内容');
+  assert.ok(footerLayout.bottom <= footerLayout.viewportHeight + 1, 'footer 不得超出矮屏视口');
+  const buttonReachability = await page.evaluate(`(() => {
+    const footer = document.querySelector('.agent-footer');
+    const check = (selector, text) => {
+      const root = document.querySelector(selector);
+      const button = [...root.querySelectorAll('button')].find(item => item.textContent.replaceAll(' ', '') === text);
+      button.scrollIntoView({ block: 'nearest' });
+      const rect = button.getBoundingClientRect();
+      const visible = footer.getBoundingClientRect();
+      return rect.top >= visible.top - 1 && rect.bottom <= visible.bottom + 1 && rect.bottom <= innerHeight + 1;
+    };
+    return {
+      action: check('.pending-action-card', '确认执行'),
+      proposal: check('.template-proposal', '确认修改'),
+    };
+  })()`);
+  assert.deepEqual(buttonReachability, { action: true, proposal: true }, '两类确认按钮在矮屏滚动后都必须可达');
+  await page.screenshot('agent-dual-actions-560.png');
   const beforeTemplateConfirm = writes.filter(item => item.path === '/api/agent/actions/confirm').length;
   await clickButton('确认修改', `document.querySelector('.template-proposal')`);
   await until(`document.body.innerText.includes('已完成模板 T-1 的修改')`, '模板方案未通过原接口确认');
   assert.equal(writes.filter(item => item.path === '/api/agent/actions/confirm').length, beforeTemplateConfirm, '模板确认不得消费通用 action');
   assert.ok(await page.evaluate(`document.querySelector('.pending-action-card').innerText.includes('action-3')`), '模板确认不得清除通用操作');
   assert.equal(writes.some(item => item.path.includes('/promote') && !item.path.startsWith('/api/agent/')), false, '不得绕过确认直接入库');
+  assert.deepEqual(actionConfirmRequests, [{ sessionId: 'agent-session', actionId: 'action-1' }], '通用确认只能提交服务端原 action');
+  assert.deepEqual(actionCancelRequests, [{ sessionId: 'agent-session', actionId: 'action-2' }], '通用取消只能提交服务端原 action');
+  assert.equal(actionConfirmRequests.some(item => item.actionId === 'proposal-1'), false, '模板 proposal ID 不得提交到通用 action');
+  assert.equal(actionCancelRequests.some(item => item.actionId === 'proposal-1'), false, '模板 proposal ID 不得用于通用取消');
 
   const businessWrites = writes.filter(item => item.path.startsWith('/api/analysis/') || item.path.startsWith('/api/review/'));
   const allowedBusinessWrites = new Set([

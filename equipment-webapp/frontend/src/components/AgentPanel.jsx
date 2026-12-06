@@ -68,7 +68,12 @@ export default function AgentPanel({
       const d = r.data;
       setSessionId(d.sessionId);
       setProposal(d.pendingProposal || null);
-      setPendingAction(d.pendingAction ? { ...d.pendingAction, status: 'PENDING' } : null);
+      setPendingAction((current) => {
+        if (d.pendingAction) return { ...d.pendingAction, status: 'PENDING' };
+        if (!current || current.status !== 'PENDING') return null;
+        const expiresAt = Date.parse(current.expiresAt);
+        return Number.isNaN(expiresAt) || expiresAt > Date.now() ? current : null;
+      });
       setPendingActionError('');
       setMessages((m) => [...m, {
         who: 'agent',
