@@ -12,6 +12,12 @@ import com.example.equipment.analysis.service.AnomalyAnalysisService;
 import com.example.equipment.analysis.service.DeepSeekModelGateway;
 import com.example.equipment.analysis.service.ModelGateway;
 import com.example.equipment.entity.Equipment;
+import com.example.equipment.knowledge.entity.KnowledgeCase;
+import com.example.equipment.knowledge.entity.KnowledgeChunk;
+import com.example.equipment.knowledge.entity.KnowledgeDocument;
+import com.example.equipment.knowledge.repository.KnowledgeCaseRepository;
+import com.example.equipment.knowledge.repository.KnowledgeChunkRepository;
+import com.example.equipment.knowledge.repository.KnowledgeDocumentRepository;
 import com.example.equipment.knowledge.service.KnowledgeSearchService;
 import com.example.equipment.platform.access.PlatformAccessService;
 import com.example.equipment.platform.audit.PlatformAuditService;
@@ -48,6 +54,9 @@ class AnomalyAnalysisServiceTest {
     private final RepairAdviceRepository adviceRepo = mock(RepairAdviceRepository.class);
     private final EquipmentRepository equipmentRepo = mock(EquipmentRepository.class);
     private final KnowledgeSearchService knowledgeSearch = mock(KnowledgeSearchService.class);
+    private final KnowledgeDocumentRepository documentRepo = mock(KnowledgeDocumentRepository.class);
+    private final KnowledgeChunkRepository chunkRepo = mock(KnowledgeChunkRepository.class);
+    private final KnowledgeCaseRepository caseRepo = mock(KnowledgeCaseRepository.class);
     private final ModelGateway modelGateway = mock(ModelGateway.class);
     private final PlatformAuditService auditService = mock(PlatformAuditService.class);
     private final DeepSeekClient llm = mock(DeepSeekClient.class);
@@ -269,22 +278,80 @@ class AnomalyAnalysisServiceTest {
     }
 
     @Test
-    void analysisAndAdviceReadsRecheckCurrentPublishedPermissionScope() throws Exception {
+    void analysisAndAdviceReadsRecheckStoredEvidencePermissionScope() throws Exception {
         givenAnomaly();
         AnalysisReport report = storedReport();
         RepairAdvice advice = storedAdvice();
+        KnowledgeCase published = publishedCase();
         when(reportRepo.findFirstByAnomalyIdOrderByIdDesc(10L)).thenReturn(Optional.of(report));
         when(adviceRepo.findFirstByAnalysisIdOrderByVersionDesc(100L)).thenReturn(Optional.of(advice));
-        when(knowledgeSearch.search(7L, "振动升高", 8)).thenReturn(List.of(caseEvidence(11L)));
-        AnomalyAnalysisService service = service(expert());
+        when(caseRepo.findById(11L)).thenReturn(Optional.of(published));
+        AnomalyAnalysisService service = service(expert(), modelGateway, realKnowledgeSearch(expert()));
 
         Map<String, Object> visible = service.get(10L);
         assertSame(advice, visible.get("advice"));
         assertEquals("CASE-11", service.evidence(10L).get(0).get("citationId"));
 
-        when(knowledgeSearch.search(7L, "振动升高", 8)).thenReturn(List.of());
+        published.setPermissionScope("PLATFORM_ADMIN");
         assertEquals(403, statusOf(assertThrows(ResponseStatusException.class, () -> service.get(10L))));
         assertEquals(403, statusOf(assertThrows(ResponseStatusException.class, () -> service.evidence(10L))));
+        verify(caseRepo, never()).findSearchable(any(), any());
+    }
+
+    @Test
+    void historicalCaseFallingOutOfCurrentTopEightRemainsReadable() throws Exception {
+        givenAnomaly();
+        AnalysisReport report = storedReport();
+        RepairAdvice advice = storedAdvice();
+        when(reportRepo.findFirstByAnomalyIdOrderByIdDesc(10L)).thenReturn(Optional.of(report));
+        when(adviceRepo.findFirstByAnalysisIdOrderByVersionDesc(100L)).thenReturn(Optional.of(advice));
+        when(caseRepo.findById(11L)).thenReturn(Optional.of(publishedCase()));
+        when(caseRepo.findSearchable(7L, List.of("EXPERT"))).thenReturn(List.of());
+        AnomalyAnalysisService service = service(expert(), modelGateway, realKnowledgeSearch(expert()));
+
+        Map<String, Object> result = service.get(10L);
+
+        assertSame(advice, result.get("advice"));
+        assertEquals("CASE-11", service.evidence(10L).get(0).get("citationId"));
+        verify(caseRepo, never()).findSearchable(any(), any());
+        verify(documentRepo, never()).findSearchable(any(), any());
+    }
+
+    @Test
+    void historicalDocumentEvidenceIsRejectedAfterPublicationIsWithdrawn() throws Exception {
+        givenAnomaly();
+        AnalysisReport report = storedDocumentReport();
+        KnowledgeDocument withdrawn = document(5L, "REVIEWED", "PARSED");
+        withdrawn.setTitle("振动升高取消发布文档");
+        KnowledgeChunk chunk = chunk(90L, 5L, "振动升高取消发布原文");
+        when(reportRepo.findFirstByAnomalyIdOrderByIdDesc(10L)).thenReturn(Optional.of(report));
+        when(documentRepo.findById(5L)).thenReturn(Optional.of(withdrawn));
+        when(documentRepo.findSearchable(7L, List.of("EXPERT"))).thenReturn(List.of(withdrawn));
+        when(chunkRepo.findById(90L)).thenReturn(Optional.of(chunk));
+        when(chunkRepo.findByDocumentIdInOrderByDocumentIdAscChunkNoAsc(List.of(5L)))
+                .thenReturn(List.of(chunk));
+        AnomalyAnalysisService service = service(expert(), modelGateway, realKnowledgeSearch(expert()));
+
+        ResponseStatusException getError = assertThrows(ResponseStatusException.class, () -> service.get(10L));
+        ResponseStatusException evidenceError = assertThrows(ResponseStatusException.class,
+                () -> service.evidence(10L));
+
+        assertEquals(403, statusOf(getError));
+        assertEquals(403, statusOf(evidenceError));
+        assertFalse(String.valueOf(getError.getReason()).contains("取消发布原文"));
+    }
+
+    @Test
+    void earlyAnalyzeFailureAuditsAnomalyTargetInsteadOfReportTarget() {
+        givenAnomaly();
+        when(knowledgeSearch.search(7L, "振动升高", 8))
+                .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "证据读取失败"));
+        AnomalyAnalysisService service = service(expert());
+
+        assertThrows(ResponseStatusException.class, () -> service.analyze(10L));
+
+        verify(auditService).auditFailure(eq("analysis"), eq("analyze"), eq("anomaly"),
+                eq("10"), isNull(), isNull(), contains("证据读取失败"));
     }
 
     @Test
@@ -383,6 +450,11 @@ class AnomalyAnalysisServiceTest {
     }
 
     private AnomalyAnalysisService service(PlatformUser user, ModelGateway gateway) {
+        return service(user, gateway, knowledgeSearch);
+    }
+
+    private AnomalyAnalysisService service(PlatformUser user, ModelGateway gateway,
+                                           KnowledgeSearchService searchService) {
         when(anomalyRepo.save(any(AnomalyEvent.class))).thenAnswer(invocation -> {
             AnomalyEvent value = invocation.getArgument(0);
             if (value.getId() == null) value.setId(10L);
@@ -399,7 +471,12 @@ class AnomalyAnalysisServiceTest {
             return value;
         });
         return new AnomalyAnalysisService(anomalyRepo, reportRepo, adviceRepo, equipmentRepo,
-                knowledgeSearch, gateway, new PlatformAccessService(() -> user), auditService, mapper);
+                searchService, gateway, new PlatformAccessService(() -> user), auditService, mapper);
+    }
+
+    private KnowledgeSearchService realKnowledgeSearch(PlatformUser user) {
+        return new KnowledgeSearchService(documentRepo, chunkRepo, caseRepo,
+                new PlatformAccessService(() -> user));
     }
 
     private void givenEquipment() {
@@ -436,6 +513,17 @@ class AnomalyAnalysisServiceTest {
         return value;
     }
 
+    private AnalysisReport storedDocumentReport() throws Exception {
+        AnalysisReport value = new AnalysisReport();
+        value.setId(100L);
+        value.setAnomalyId(10L);
+        value.setStatus("COMPLETED");
+        value.setEvidenceJson(mapper.writeValueAsString(List.of(normalizedDocumentEvidence())));
+        value.setModelVersion("test-model-v1");
+        value.setCreatedAt(LocalDateTime.now());
+        return value;
+    }
+
     private RepairAdvice storedAdvice() throws Exception {
         RepairAdvice value = new RepairAdvice();
         value.setId(200L);
@@ -462,6 +550,7 @@ class AnomalyAnalysisServiceTest {
     private Map<String, Object> documentEvidence(long id) {
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("citationId", id);
+        value.put("documentId", 5L);
         value.put("sourceType", "DOCUMENT");
         value.put("excerpt", "检修规程原文");
         value.put("score", 1);
@@ -471,6 +560,43 @@ class AnomalyAnalysisServiceTest {
     private Map<String, Object> normalizedCaseEvidence() {
         Map<String, Object> value = caseEvidence(11L);
         value.put("citationId", "CASE-11");
+        return value;
+    }
+
+    private Map<String, Object> normalizedDocumentEvidence() {
+        Map<String, Object> value = documentEvidence(90L);
+        value.put("citationId", "DOCUMENT-90");
+        return value;
+    }
+
+    private KnowledgeCase publishedCase() {
+        KnowledgeCase value = new KnowledgeCase();
+        value.setId(11L);
+        value.setEquipmentId(7L);
+        value.setTitle("历史案例");
+        value.setSymptom("振动升高");
+        value.setPermissionScope("EXPERT");
+        value.setReviewStatus("PUBLISHED");
+        return value;
+    }
+
+    private KnowledgeDocument document(Long id, String reviewStatus, String parseStatus) {
+        KnowledgeDocument value = new KnowledgeDocument();
+        value.setId(id);
+        value.setEquipmentId(7L);
+        value.setTitle("检修文档");
+        value.setPermissionScope("EXPERT");
+        value.setReviewStatus(reviewStatus);
+        value.setParseStatus(parseStatus);
+        return value;
+    }
+
+    private KnowledgeChunk chunk(Long id, Long documentId, String content) {
+        KnowledgeChunk value = new KnowledgeChunk();
+        value.setId(id);
+        value.setDocumentId(documentId);
+        value.setContent(content);
+        value.setPageNo(1);
         return value;
     }
 

@@ -71,7 +71,7 @@ public class KnowledgeSearchService {
         for (KnowledgeCase value : cases) {
             String original = caseText(value);
             int score = score(keywords, original);
-            if (score > 0) matches.add(caseCitation(value, original, score));
+            if (score > 0) matches.add(caseCitation(value, original, score, equipmentId, user));
         }
         if (!documents.isEmpty()) {
             List<Long> documentIds = documents.stream().map(KnowledgeDocument::getId).toList();
@@ -93,6 +93,30 @@ public class KnowledgeSearchService {
                         .thenComparingLong(value -> ((Number) value.get("citationId")).longValue()))
                 .limit(limit)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public void requireEvidenceRead(Long equipmentId, String sourceType, Long citationId, Long documentId) {
+        PlatformUser user = authorizeSearch(equipmentId);
+        List<String> scopes = allowedScopes(user);
+        boolean visible = false;
+        if (citationId != null && "CASE".equals(sourceType)) {
+            KnowledgeCase value = caseRepository.findById(citationId).orElse(null);
+            visible = value != null && "PUBLISHED".equals(value.getReviewStatus())
+                    && Objects.equals(equipmentId, value.getEquipmentId())
+                    && scopes.contains(value.getPermissionScope());
+            if (visible && documentId != null) {
+                visible = documentId.equals(value.getSourceDocumentId())
+                        && visibleSourceDocument(documentId, equipmentId, scopes) != null;
+            }
+        } else if (citationId != null && documentId != null && "DOCUMENT".equals(sourceType)) {
+            KnowledgeChunk chunk = chunkRepository.findById(citationId).orElse(null);
+            visible = chunk != null && Objects.equals(documentId, chunk.getDocumentId())
+                    && visibleSourceDocument(documentId, equipmentId, scopes) != null;
+        }
+        if (!visible) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权限访问该证据或证据已取消发布");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -133,28 +157,34 @@ public class KnowledgeSearchService {
         return result;
     }
 
-    private Map<String, Object> caseCitation(KnowledgeCase value, String original, int score) {
+    private Map<String, Object> caseCitation(KnowledgeCase value, String original, int score,
+                                              Long equipmentId, PlatformUser user) {
         Map<String, Object> result = new LinkedHashMap<>();
         boolean validDocumentSource = value.getSourceDocumentId() != null
                 && value.getSourcePageNo() != null && value.getSourceVersion() != null;
-        List<KnowledgeChunk> sourceChunks = validDocumentSource
+        KnowledgeDocument sourceDocument = validDocumentSource
+                ? visibleSourceDocument(value.getSourceDocumentId(), equipmentId, allowedScopes(user))
+                : null;
+        List<KnowledgeChunk> sourceChunks = sourceDocument != null
                 ? chunkRepository.findByDocumentIdAndPageNoOrderByChunkNoAsc(
                         value.getSourceDocumentId(), value.getSourcePageNo())
                 : List.of();
         KnowledgeChunk sourceChunk = sourceChunks.isEmpty() ? null : sourceChunks.get(0);
         String caseSummary = abbreviate(original);
         result.put("citationId", value.getId());
-        result.put("documentId", validDocumentSource ? value.getSourceDocumentId() : null);
-        result.put("pageNo", validDocumentSource ? value.getSourcePageNo() : null);
-        result.put("excerpt", validDocumentSource
-                ? (sourceChunk == null ? null : sourceChunk.getContent()) : caseSummary);
+        result.put("documentId", sourceDocument == null ? null : value.getSourceDocumentId());
+        result.put("pageNo", sourceDocument == null ? null : value.getSourcePageNo());
+        result.put("excerpt", sourceChunk == null ? caseSummary : sourceChunk.getContent());
         result.put("caseSummary", caseSummary);
         result.put("score", score);
-        result.put("version", validDocumentSource ? value.getSourceVersion() : null);
+        result.put("version", sourceDocument == null ? null : value.getSourceVersion());
         result.put("sourceType", "CASE");
         if (!validDocumentSource) {
             result.put("sourceStatus", "NO_DOCUMENT_SOURCE");
             result.put("sourceMessage", "无文档来源");
+        } else if (sourceDocument == null) {
+            result.put("sourceStatus", "SOURCE_UNAVAILABLE");
+            result.put("sourceMessage", "来源文档不可用");
         } else if (sourceChunk == null) {
             result.put("sourceStatus", "SOURCE_UNAVAILABLE");
             result.put("sourceMessage", "来源分块不存在");
@@ -164,6 +194,17 @@ public class KnowledgeSearchService {
         }
         result.put("title", value.getTitle());
         return result;
+    }
+
+    private KnowledgeDocument visibleSourceDocument(Long documentId, Long equipmentId, List<String> scopes) {
+        KnowledgeDocument document = documentRepository.findById(documentId).orElse(null);
+        if (document == null || !Objects.equals(equipmentId, document.getEquipmentId())
+                || !scopes.contains(document.getPermissionScope())
+                || !"PUBLISHED".equals(document.getReviewStatus())
+                || !"PARSED".equals(document.getParseStatus())) {
+            return null;
+        }
+        return document;
     }
 
     private List<String> authorizeList(Long equipmentId) {

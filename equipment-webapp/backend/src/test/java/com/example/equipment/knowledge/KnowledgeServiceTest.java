@@ -608,6 +608,7 @@ class KnowledgeServiceTest {
         sourced.setSourceVersion(3);
         KnowledgeCase unsourced = caseWithStatus(12L, "PUBLISHED", "泵振动升高");
         when(caseRepo.findSearchable(7L, List.of("EXPERT"))).thenReturn(List.of(sourced, unsourced));
+        when(documentRepo.findById(5L)).thenReturn(Optional.of(document(5L, "PUBLISHED", "PARSED")));
         when(chunkRepo.findByDocumentIdAndPageNoOrderByChunkNoAsc(5L, 12))
                 .thenReturn(List.of(chunk(90L, 5L, 12, "来源分块原文：停机检查联轴器")));
         KnowledgeSearchService service = searchService(expert());
@@ -626,6 +627,59 @@ class KnowledgeServiceTest {
         assertEquals("NO_DOCUMENT_SOURCE", result.get(1).get("sourceStatus"));
         assertEquals("无文档来源", result.get(1).get("sourceMessage"));
         assertEquals(result.get(1).get("caseSummary"), result.get(1).get("excerpt"));
+    }
+
+    @Test
+    void expertCaseCitationFallsBackToSummaryForPlatformAdminSourceDocument() {
+        KnowledgeCase sourced = caseWithStatus(11L, "PUBLISHED", "可见案例摘要");
+        sourced.setSourceDocumentId(5L);
+        sourced.setSourcePageNo(12);
+        sourced.setSourceVersion(3);
+        KnowledgeDocument restricted = document(5L, "PUBLISHED", "PARSED");
+        restricted.setPermissionScope("PLATFORM_ADMIN");
+        restricted.setTitle("管理员受限文档标题");
+        when(caseRepo.findSearchable(7L, List.of("EXPERT"))).thenReturn(List.of(sourced));
+        when(documentRepo.findById(5L)).thenReturn(Optional.of(restricted));
+        when(chunkRepo.findByDocumentIdAndPageNoOrderByChunkNoAsc(5L, 12))
+                .thenReturn(List.of(chunk(90L, 5L, 12, "管理员受限原文")));
+        KnowledgeSearchService service = searchService(expert());
+
+        Map<String, Object> citation = service.search(7L, "可见案例", 10).get(0);
+
+        assertEquals("SOURCE_UNAVAILABLE", citation.get("sourceStatus"));
+        assertEquals(citation.get("caseSummary"), citation.get("excerpt"));
+        assertNull(citation.get("documentId"));
+        assertNull(citation.get("pageNo"));
+        assertNull(citation.get("version"));
+        assertFalse(citation.toString().contains("管理员受限原文"));
+        assertFalse(citation.toString().contains("管理员受限文档标题"));
+        verify(chunkRepo, never()).findByDocumentIdAndPageNoOrderByChunkNoAsc(any(), any());
+    }
+
+    @Test
+    void caseCitationFallsBackToSummaryWhenSourceDocumentIsNoLongerPublished() {
+        KnowledgeCase sourced = caseWithStatus(11L, "PUBLISHED", "可见案例摘要");
+        sourced.setSourceDocumentId(5L);
+        sourced.setSourcePageNo(12);
+        sourced.setSourceVersion(3);
+        KnowledgeDocument unpublished = document(5L, "REVIEWED", "PARSED");
+        unpublished.setTitle("取消发布文档标题");
+        when(caseRepo.findSearchable(7L, List.of("EXPERT"))).thenReturn(List.of(sourced));
+        when(documentRepo.findById(5L)).thenReturn(Optional.of(unpublished));
+        when(chunkRepo.findByDocumentIdAndPageNoOrderByChunkNoAsc(5L, 12))
+                .thenReturn(List.of(chunk(90L, 5L, 12, "取消发布文档原文")));
+        KnowledgeSearchService service = searchService(expert());
+
+        Map<String, Object> citation = service.search(7L, "可见案例", 10).get(0);
+
+        assertEquals("SOURCE_UNAVAILABLE", citation.get("sourceStatus"));
+        assertEquals(citation.get("caseSummary"), citation.get("excerpt"));
+        assertNull(citation.get("documentId"));
+        assertNull(citation.get("pageNo"));
+        assertNull(citation.get("version"));
+        assertFalse(citation.toString().contains("取消发布文档原文"));
+        assertFalse(citation.toString().contains("取消发布文档标题"));
+        verify(chunkRepo, never()).findByDocumentIdAndPageNoOrderByChunkNoAsc(any(), any());
     }
 
     @Test

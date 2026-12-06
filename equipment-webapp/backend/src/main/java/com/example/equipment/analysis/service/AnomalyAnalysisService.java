@@ -148,7 +148,8 @@ public class AnomalyAnalysisService {
         } catch (ModelGateway.OutputRejectedException e) {
             throw e;
         } catch (RuntimeException e) {
-            auditService.auditFailure("analysis", "analyze", "analysis_report",
+            auditService.auditFailure("analysis", "analyze",
+                    report == null ? "anomaly" : "analysis_report",
                     report == null ? targetId(anomalyId) : targetId(report.getId()),
                     null, report == null ? null : reportSnapshot(report), e.getMessage());
             throw e;
@@ -269,15 +270,37 @@ public class AnomalyAnalysisService {
 
     private List<Map<String, Object>> recheckStoredEvidence(AnomalyEvent anomaly, AnalysisReport report) {
         List<Map<String, Object>> stored = readEvidence(report.getEvidenceJson());
-        Set<String> currentlyVisible = currentEvidence(anomaly).stream()
-                .map(value -> String.valueOf(value.get("citationId"))).collect(Collectors.toSet());
-        boolean invisibleEvidence = stored.stream()
-                .map(value -> String.valueOf(value.get("citationId")))
-                .anyMatch(citationId -> !currentlyVisible.contains(citationId));
-        if (invisibleEvidence) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权限访问该分析证据或证据已取消发布");
+        for (Map<String, Object> value : stored) {
+            String sourceType = String.valueOf(value.get("sourceType"));
+            Long citationId = storedCitationId(value.get("citationId"), sourceType);
+            Long documentId = storedDocumentId(value.get("documentId"));
+            knowledgeSearch.requireEvidenceRead(anomaly.getEquipmentId(), sourceType, citationId, documentId);
         }
         return stored;
+    }
+
+    private Long storedCitationId(Object value, String sourceType) {
+        if (value == null) throw invalidStoredEvidence();
+        String raw = String.valueOf(value);
+        String prefix = sourceType + "-";
+        if (raw.startsWith(prefix)) raw = raw.substring(prefix.length());
+        return parseStoredId(raw);
+    }
+
+    private Long storedDocumentId(Object value) {
+        return value == null ? null : parseStoredId(String.valueOf(value));
+    }
+
+    private Long parseStoredId(String value) {
+        try {
+            return Long.valueOf(value);
+        } catch (NumberFormatException e) {
+            throw invalidStoredEvidence();
+        }
+    }
+
+    private ResponseStatusException invalidStoredEvidence() {
+        return new ResponseStatusException(HttpStatus.FORBIDDEN, "分析证据不可用");
     }
 
     private List<Map<String, Object>> readEvidence(String json) {
