@@ -124,6 +124,8 @@ public class AdviceReviewService {
             try {
                 ReviewContext context = loadAuthorizedAdvice(task.getTargetId(), false);
                 accessService.requireEquipmentRead(context.anomaly().getEquipmentId());
+                task.setEquipmentId(context.anomaly().getEquipmentId());
+                task.setCreatedBy(context.anomaly().getCreatedBy());
                 visible.add(task);
             } catch (ResponseStatusException e) {
                 if (e.getStatusCode().value() != HttpStatus.FORBIDDEN.value()

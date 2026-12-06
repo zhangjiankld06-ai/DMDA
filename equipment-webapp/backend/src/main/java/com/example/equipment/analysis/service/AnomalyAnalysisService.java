@@ -11,6 +11,8 @@ import com.example.equipment.platform.access.PlatformAccessService;
 import com.example.equipment.platform.audit.PlatformAuditService;
 import com.example.equipment.platform.identity.PlatformUser;
 import com.example.equipment.repository.EquipmentRepository;
+import com.example.equipment.review.entity.ReviewTask;
+import com.example.equipment.review.repository.ReviewTaskRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -41,6 +43,7 @@ public class AnomalyAnalysisService {
     private final AnomalyEventRepository anomalyRepository;
     private final AnalysisReportRepository reportRepository;
     private final RepairAdviceRepository adviceRepository;
+    private final ReviewTaskRepository reviewTaskRepository;
     private final EquipmentRepository equipmentRepository;
     private final KnowledgeSearchService knowledgeSearch;
     private final ModelGateway modelGateway;
@@ -140,6 +143,17 @@ public class AnomalyAnalysisService {
             advice.setCreatedAt(LocalDateTime.now());
             advice.setUpdatedAt(advice.getCreatedAt());
             RepairAdvice savedAdvice = adviceRepository.save(advice);
+
+            ReviewTask reviewTask = new ReviewTask();
+            reviewTask.setTargetType("REPAIR_ADVICE");
+            reviewTask.setTargetId(savedAdvice.getId());
+            reviewTask.setVersion(savedAdvice.getVersion());
+            reviewTask.setStatus("PENDING_REVIEW");
+            reviewTask.setCreatedAt(savedAdvice.getCreatedAt());
+            reviewTask.setUpdatedAt(savedAdvice.getUpdatedAt());
+            reviewTask.setEquipmentId(anomaly.getEquipmentId());
+            reviewTask.setCreatedBy(anomaly.getCreatedBy());
+            reviewTaskRepository.save(reviewTask);
 
             updateAnomalyStatus(anomaly, "COMPLETED");
             auditService.audit("analysis", "analyze", "analysis_report", targetId(savedReport.getId()),

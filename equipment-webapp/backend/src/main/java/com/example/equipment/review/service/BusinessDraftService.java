@@ -240,8 +240,10 @@ public class BusinessDraftService {
     }
 
     private void auditCreateFailure(Long adviceId, RuntimeException error) {
+        Map<String, Object> attemptedTarget = new LinkedHashMap<>();
+        attemptedTarget.put("adviceId", adviceId);
         auditService.auditFailure("review", "create_draft", "business_draft", null,
-                null, null, error.getMessage());
+                null, attemptedTarget, error.getMessage());
     }
 
     private String targetId(Long id) {

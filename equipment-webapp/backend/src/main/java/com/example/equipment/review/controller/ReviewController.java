@@ -30,17 +30,18 @@ public class ReviewController {
 
     @PostMapping("/advice/{id}/accept")
     public RepairAdvice accept(@PathVariable Long id, @RequestBody Map<String, Object> body) {
-        return reviewService.accept(id, stringValue(body.get("comment")));
+        return reviewService.accept(id, stringValue(body, "comment", true));
     }
 
     @PostMapping("/advice/{id}/revise")
     public RepairAdvice revise(@PathVariable Long id, @RequestBody Map<String, Object> body) {
-        return reviewService.revise(id, stringValue(body.get("content")), stringValue(body.get("comment")));
+        return reviewService.revise(id, stringValue(body, "content", false),
+                stringValue(body, "comment", true));
     }
 
     @PostMapping("/advice/{id}/reject")
     public RepairAdvice reject(@PathVariable Long id, @RequestBody Map<String, Object> body) {
-        return reviewService.reject(id, stringValue(body.get("comment")));
+        return reviewService.reject(id, stringValue(body, "comment", true));
     }
 
     @PostMapping("/advice/{id}/draft")
@@ -55,7 +56,7 @@ public class ReviewController {
 
     @PostMapping("/drafts/{id}/complete")
     public BusinessDraft completeDraft(@PathVariable Long id, @RequestBody Map<String, Object> body) {
-        return draftService.completeDraft(id, stringValue(body.get("executionResult")));
+        return draftService.completeDraft(id, stringValue(body, "executionResult", false));
     }
 
     @ExceptionHandler(ResponseStatusException.class)
@@ -75,7 +76,15 @@ public class ReviewController {
         return ResponseEntity.badRequest().body(Map.of("message", message));
     }
 
-    private String stringValue(Object value) {
-        return value == null ? null : String.valueOf(value);
+    private String stringValue(Map<String, Object> body, String field, boolean nullable) {
+        Object value = body.get(field);
+        if (value == null) {
+            if (nullable) return null;
+            throw new IllegalArgumentException(field + " 不能为空");
+        }
+        if (!(value instanceof String)) {
+            throw new IllegalArgumentException(field + " 必须是 JSON 字符串" + (nullable ? "或 null" : ""));
+        }
+        return (String) value;
     }
 }

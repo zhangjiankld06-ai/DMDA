@@ -23,10 +23,20 @@ import com.example.equipment.platform.access.PlatformAccessService;
 import com.example.equipment.platform.audit.PlatformAuditService;
 import com.example.equipment.platform.identity.PlatformUser;
 import com.example.equipment.repository.EquipmentRepository;
+import com.example.equipment.review.entity.ReviewTask;
+import com.example.equipment.review.repository.ReviewTaskRepository;
+import com.example.equipment.review.service.AdviceReviewService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
@@ -52,6 +62,7 @@ class AnomalyAnalysisServiceTest {
     private final AnomalyEventRepository anomalyRepo = mock(AnomalyEventRepository.class);
     private final AnalysisReportRepository reportRepo = mock(AnalysisReportRepository.class);
     private final RepairAdviceRepository adviceRepo = mock(RepairAdviceRepository.class);
+    private final ReviewTaskRepository reviewTaskRepo = mock(ReviewTaskRepository.class);
     private final EquipmentRepository equipmentRepo = mock(EquipmentRepository.class);
     private final KnowledgeSearchService knowledgeSearch = mock(KnowledgeSearchService.class);
     private final KnowledgeDocumentRepository documentRepo = mock(KnowledgeDocumentRepository.class);
@@ -278,6 +289,67 @@ class AnomalyAnalysisServiceTest {
     }
 
     @Test
+    void generatedAdviceCreatesPendingTaskVisibleThroughReviewService() {
+        givenAnomaly();
+        when(knowledgeSearch.search(7L, "振动升高", 8)).thenReturn(List.of(caseEvidence(11L)));
+        when(modelGateway.generateAdvice(any())).thenReturn(validOutput("CASE-11"));
+        when(modelGateway.modelVersion()).thenReturn("test-model-v1");
+        List<ReviewTask> storedTasks = new ArrayList<>();
+        when(reviewTaskRepo.save(any(ReviewTask.class))).thenAnswer(invocation -> {
+            ReviewTask value = invocation.getArgument(0);
+            value.setId(300L);
+            storedTasks.add(value);
+            return value;
+        });
+        when(reviewTaskRepo.findAllByOrderByIdDesc()).thenAnswer(invocation ->
+                storedTasks.stream().map(this::storedTaskCopy).toList());
+        AnomalyAnalysisService analysis = service(expert());
+
+        Map<String, Object> generated = analysis.analyze(10L);
+        RepairAdvice advice = (RepairAdvice) generated.get("advice");
+        AnalysisReport report = (AnalysisReport) generated.get("report");
+        when(adviceRepo.findById(200L)).thenReturn(Optional.of(advice));
+        when(reportRepo.findById(100L)).thenReturn(Optional.of(report));
+        AdviceReviewService reviews = new AdviceReviewService(adviceRepo, reviewTaskRepo, reportRepo,
+                anomalyRepo, new PlatformAccessService(this::expert), auditService);
+
+        List<ReviewTask> tasks = reviews.tasks();
+
+        assertEquals(1, tasks.size(), "生成建议后必须立即存在审核任务");
+        ReviewTask task = tasks.get(0);
+        assertEquals("REPAIR_ADVICE", task.getTargetType());
+        assertEquals(200L, task.getTargetId());
+        assertEquals(1, task.getVersion());
+        assertEquals("PENDING_REVIEW", task.getStatus());
+        assertNull(task.getReviewerId());
+        assertNotNull(task.getCreatedAt());
+        assertEquals(7L, task.getEquipmentId());
+        assertEquals("expert-01", task.getCreatedBy());
+    }
+
+    @Test
+    void analysisRollbackIncludesTheInitialReviewTask() {
+        givenAnomaly();
+        when(knowledgeSearch.search(7L, "振动升高", 8)).thenReturn(List.of(caseEvidence(11L)));
+        when(modelGateway.generateAdvice(any())).thenReturn(validOutput("CASE-11"));
+        when(modelGateway.modelVersion()).thenReturn("test-model-v1");
+        AnomalyAnalysisService analysis = service(expert());
+        doThrow(new IllegalStateException("异常状态更新失败")).when(anomalyRepo).save(any(AnomalyEvent.class));
+        RecordingTransactionManager transactionManager = new RecordingTransactionManager();
+        ProxyFactory proxyFactory = new ProxyFactory(analysis);
+        proxyFactory.addAdvice(new TransactionInterceptor(
+                transactionManager, new AnnotationTransactionAttributeSource()));
+        AnomalyAnalysisService transactionalAnalysis = (AnomalyAnalysisService) proxyFactory.getProxy();
+
+        assertThrows(IllegalStateException.class, () -> transactionalAnalysis.analyze(10L));
+
+        verify(reviewTaskRepo).save(argThat(task -> task.getTargetId().equals(200L)
+                && task.getVersion() == 1 && "PENDING_REVIEW".equals(task.getStatus())));
+        assertEquals(0, transactionManager.commits);
+        assertEquals(1, transactionManager.rollbacks);
+    }
+
+    @Test
     void analysisAndAdviceReadsRecheckStoredEvidencePermissionScope() throws Exception {
         givenAnomaly();
         AnalysisReport report = storedReport();
@@ -470,7 +542,7 @@ class AnomalyAnalysisServiceTest {
             if (value.getId() == null) value.setId(200L);
             return value;
         });
-        return new AnomalyAnalysisService(anomalyRepo, reportRepo, adviceRepo, equipmentRepo,
+        return new AnomalyAnalysisService(anomalyRepo, reportRepo, adviceRepo, reviewTaskRepo, equipmentRepo,
                 searchService, gateway, new PlatformAccessService(() -> user), auditService, mapper);
     }
 
@@ -613,11 +685,45 @@ class AnomalyAnalysisServiceTest {
         return Map.of("choices", List.of(Map.of("message", Map.of("content", content))));
     }
 
+    private ReviewTask storedTaskCopy(ReviewTask source) {
+        ReviewTask value = new ReviewTask();
+        value.setId(source.getId());
+        value.setTargetType(source.getTargetType());
+        value.setTargetId(source.getTargetId());
+        value.setReviewerId(source.getReviewerId());
+        value.setStatus(source.getStatus());
+        value.setComment(source.getComment());
+        value.setVersion(source.getVersion());
+        value.setCreatedAt(source.getCreatedAt());
+        value.setUpdatedAt(source.getUpdatedAt());
+        return value;
+    }
+
     private PlatformUser expert() {
         return new PlatformUser("expert-01", "设备专家", Set.of("EXPERT"), Set.of(7L));
     }
 
     private int statusOf(ResponseStatusException error) {
         return error.getStatusCode().value();
+    }
+
+    private static class RecordingTransactionManager implements PlatformTransactionManager {
+        private int commits;
+        private int rollbacks;
+
+        @Override
+        public TransactionStatus getTransaction(TransactionDefinition definition) {
+            return new SimpleTransactionStatus();
+        }
+
+        @Override
+        public void commit(TransactionStatus status) {
+            commits++;
+        }
+
+        @Override
+        public void rollback(TransactionStatus status) {
+            rollbacks++;
+        }
     }
 }

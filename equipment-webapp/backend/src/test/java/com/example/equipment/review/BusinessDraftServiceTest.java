@@ -32,9 +32,12 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -64,7 +67,19 @@ class BusinessDraftServiceTest {
 
         verify(draftRepo, never()).save(any());
         verify(auditService, times(2)).auditFailure(eq("review"), eq("create_draft"),
-                eq("business_draft"), isNull(), isNull(), isNull(), contains("ACCEPTED"));
+                eq("business_draft"), isNull(), isNull(), any(), contains("ACCEPTED"));
+    }
+
+    @Test
+    void draftCreationFailureAuditKeepsAdviceIdWithoutFakingDraftTarget() {
+        givenAdvice("PENDING_REVIEW");
+        BusinessDraftService service = service(expert());
+
+        assertThrows(IllegalStateException.class, () -> service.createDraft(7L));
+
+        verify(auditService).auditFailure(eq("review"), eq("create_draft"), eq("business_draft"),
+                isNull(), isNull(), argThat(after -> after instanceof Map<?, ?> values
+                        && Long.valueOf(7L).equals(values.get("adviceId"))), contains("ACCEPTED"));
     }
 
     @Test
@@ -146,7 +161,7 @@ class BusinessDraftServiceTest {
         assertFalse(String.valueOf(error.getReason()).contains("原建议"));
         verify(draftRepo, never()).findByAdviceIdAndAdviceVersion(any(), anyInt());
         verify(auditService).auditFailure(eq("review"), eq("create_draft"), eq("business_draft"),
-                isNull(), isNull(), isNull(), contains("无权限"));
+                isNull(), isNull(), any(), contains("无权限"));
     }
 
     @Test
@@ -285,6 +300,62 @@ class BusinessDraftServiceTest {
         invalidInternal.setSourceAnomalyId(10L);
         assertThrows(IllegalArgumentException.class, () -> realService.saveInternalCase(invalidInternal));
         verify(caseRepo, times(2)).save(any());
+    }
+
+    @Test
+    void controllerRejectsObjectsArraysNumbersAndBooleansForStringFields() throws Exception {
+        AdviceReviewService reviews = mock(AdviceReviewService.class);
+        BusinessDraftService drafts = mock(BusinessDraftService.class);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReviewController(reviews, drafts)).build();
+
+        for (String invalid : List.of("{}", "[]", "7", "true")) {
+            mvc.perform(post("/api/review/advice/7/accept").contentType("application/json")
+                            .content("{\"comment\":" + invalid + "}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("comment")));
+            mvc.perform(post("/api/review/advice/7/revise").contentType("application/json")
+                            .content("{\"content\":" + invalid + ",\"comment\":null}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("content")));
+            mvc.perform(post("/api/review/advice/7/revise").contentType("application/json")
+                            .content("{\"content\":\"有效建议\",\"comment\":" + invalid + "}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("comment")));
+            mvc.perform(post("/api/review/advice/7/reject").contentType("application/json")
+                            .content("{\"comment\":" + invalid + "}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("comment")));
+            mvc.perform(post("/api/review/drafts/300/complete").contentType("application/json")
+                            .content("{\"executionResult\":" + invalid + "}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("executionResult")));
+        }
+
+        verifyNoInteractions(reviews, drafts);
+    }
+
+    @Test
+    void controllerAllowsNullableCommentsButRequiresContentAndExecutionResult() throws Exception {
+        AdviceReviewService reviews = mock(AdviceReviewService.class);
+        BusinessDraftService drafts = mock(BusinessDraftService.class);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ReviewController(reviews, drafts)).build();
+
+        mvc.perform(post("/api/review/advice/7/accept").contentType("application/json")
+                        .content("{\"comment\":null}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/review/advice/7/revise").contentType("application/json")
+                        .content("{\"content\":\"有效建议\",\"comment\":null}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/review/advice/7/reject").contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/review/advice/7/revise").contentType("application/json")
+                        .content("{\"content\":null,\"comment\":\"无效\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("content")));
+        mvc.perform(post("/api/review/drafts/300/complete").contentType("application/json")
+                        .content("{\"executionResult\":null}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("executionResult")));
+
+        verify(reviews).accept(7L, null);
+        verify(reviews).revise(7L, "有效建议", null);
+        verify(reviews).reject(7L, null);
+        verify(reviews, never()).revise(eq(7L), isNull(), any());
+        verifyNoInteractions(drafts);
     }
 
     @Test
