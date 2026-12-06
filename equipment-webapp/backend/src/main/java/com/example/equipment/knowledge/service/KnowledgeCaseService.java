@@ -32,7 +32,18 @@ public class KnowledgeCaseService {
 
     @Transactional
     public KnowledgeCase saveCase(KnowledgeCase value) {
+        return registerCase(value, false);
+    }
+
+    /** 仅供完成内部业务草稿的服务调用，浏览器入口不能绑定异常和草稿来源。 */
+    @Transactional
+    public KnowledgeCase saveInternalCase(KnowledgeCase value) {
+        return registerCase(value, true);
+    }
+
+    private KnowledgeCase registerCase(KnowledgeCase value, boolean internal) {
         if (value == null) throw new IllegalArgumentException("案例内容不能为空");
+        String action = internal ? "register_internal" : "register";
         try {
             PlatformUser actor = accessService.requireAuthenticated();
             accessService.requirePermission(PlatformAccessService.KNOWLEDGE_WRITE);
@@ -41,7 +52,20 @@ public class KnowledgeCaseService {
             if (value.getTitle() == null || value.getTitle().isBlank()) {
                 throw new IllegalArgumentException("案例标题不能为空");
             }
-            validateDocumentSource(value, actor);
+            if (internal) {
+                if (value.getSourceAnomalyId() == null || value.getSourceDraftId() == null) {
+                    throw new IllegalArgumentException("内部案例必须关联异常和业务草稿");
+                }
+                if (value.getSourceDocumentId() != null) {
+                    throw new IllegalArgumentException("内部案例不能由请求指定文档来源");
+                }
+                value.setSourcePageNo(null);
+                value.setSourceVersion(null);
+            } else {
+                value.setSourceAnomalyId(null);
+                value.setSourceDraftId(null);
+                validateDocumentSource(value, actor);
+            }
             LocalDateTime now = LocalDateTime.now();
             value.setId(null);
             value.setTitle(value.getTitle().trim());
@@ -53,11 +77,11 @@ public class KnowledgeCaseService {
             value.setCreatedAt(now);
             value.setUpdatedAt(now);
             KnowledgeCase saved = caseRepository.save(value);
-            auditService.audit("knowledge", "register", "case", targetId(saved.getId()),
+            auditService.audit("knowledge", action, "case", targetId(saved.getId()),
                     null, snapshot(saved), "SUCCESS", null);
             return saved;
         } catch (RuntimeException e) {
-            auditService.auditFailure("knowledge", "register", "case", targetId(value.getId()),
+            auditService.auditFailure("knowledge", action, "case", targetId(value.getId()),
                     null, snapshot(value), e.getMessage());
             throw e;
         }
@@ -150,6 +174,8 @@ public class KnowledgeCaseService {
         result.put("reviewerId", value.getReviewerId());
         result.put("permissionScope", value.getPermissionScope());
         result.put("sourceDocumentId", value.getSourceDocumentId());
+        result.put("sourceAnomalyId", value.getSourceAnomalyId());
+        result.put("sourceDraftId", value.getSourceDraftId());
         result.put("sourcePageNo", value.getSourcePageNo());
         result.put("sourceVersion", value.getSourceVersion());
         return result;
