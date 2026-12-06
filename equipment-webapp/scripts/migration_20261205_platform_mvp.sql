@@ -194,6 +194,8 @@ CREATE TABLE IF NOT EXISTS knowledge_case (
   repair_result TEXT COMMENT '维修结果',
   permission_scope VARCHAR(255) COMMENT '案例检索权限范围',
   source_document_id BIGINT,
+  source_page_no INT COMMENT '来源文档原文页码',
+  source_version INT COMMENT '登记时来源文档版本',
   source_anomaly_id BIGINT,
   source_draft_id BIGINT,
   review_status VARCHAR(32) NOT NULL DEFAULT 'PENDING',

@@ -27,6 +27,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,6 +40,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -253,6 +259,34 @@ class KnowledgeServiceTest {
     }
 
     @Test
+    void defaultPdfScriptIsResolvableFromProjectRootAndBackendWorkingDirectories() throws Exception {
+        Path projectRoot = tempDir.resolve("project");
+        Path backend = projectRoot.resolve("backend");
+        Path script = projectRoot.resolve("scripts").resolve("extract_text.py");
+        Files.createDirectories(backend);
+        Files.createDirectories(script.getParent());
+        Files.writeString(script, "# test fixture");
+
+        Path fromRoot = KnowledgeContentExtractor.resolveScriptPath(projectRoot, "scripts/extract_text.py");
+        Path fromBackend = KnowledgeContentExtractor.resolveScriptPath(backend, "scripts/extract_text.py");
+
+        assertEquals(script.toAbsolutePath().normalize(), fromRoot);
+        assertEquals(script.toAbsolutePath().normalize(), fromBackend);
+    }
+
+    @Test
+    void pythonOcrRegressionSuiteRunsInsideBackendTestSuite() throws Exception {
+        Path testScript = KnowledgeContentExtractor.resolveScriptPath(
+                Path.of("").toAbsolutePath(), "scripts/test_extract_text.py");
+        Process process = new ProcessBuilder(PYTHON, testScript.toString()).start();
+
+        assertTrue(process.waitFor(30, TimeUnit.SECONDS));
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8)
+                + new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, process.exitValue(), output);
+    }
+
+    @Test
     void pdfExtractionReusesExistingScriptAndPreservesPageNumbers() throws Exception {
         Path source = tempDir.resolve("two-pages.pdf");
         Process create = new ProcessBuilder(PYTHON, "-c",
@@ -263,8 +297,8 @@ class KnowledgeServiceTest {
         assertEquals(0, create.waitFor(), new String(create.getErrorStream().readAllBytes(), StandardCharsets.UTF_8));
         String beforeHash = sha256(source);
         Attachment attachment = attachment(6L, "pdf", source);
-        Path script = Path.of("..", "scripts", "extract_text.py").normalize().toAbsolutePath();
-        KnowledgeContentExtractor extractor = new KnowledgeContentExtractor(mapper, PYTHON, script.toString());
+        KnowledgeContentExtractor extractor = new KnowledgeContentExtractor(
+                mapper, PYTHON, "scripts/extract_text.py");
 
         KnowledgeContentExtractor.ExtractionResult result = extractor.extract(attachment);
 
@@ -274,6 +308,48 @@ class KnowledgeServiceTest {
         assertEquals(2, result.pages().get(1).pageNo());
         assertTrue(result.pages().get(1).text().contains("PAGE TWO"));
         assertEquals(beforeHash, sha256(source));
+    }
+
+    @Test
+    void pdfProcessTimeoutDestroysProcessAndRegistersParseFailed() throws Exception {
+        Path source = tempDir.resolve("timeout.pdf");
+        Files.write(source, new byte[]{1, 2, 3});
+        Attachment attachment = attachment(6L, "pdf", source);
+        when(attachmentRepo.findById(6L)).thenReturn(Optional.of(attachment));
+        ControlledProcess process = new ControlledProcess(new ByteArrayInputStream(new byte[0]),
+                new ByteArrayInputStream(new byte[0]), false);
+        KnowledgeContentExtractor extractor = new KnowledgeContentExtractor(mapper, "python", "unused.py",
+                50, command -> process);
+        KnowledgeDocumentService service = documentService(expert(), extractor);
+
+        KnowledgeDocument result = service.register(6L, 7L, "规程", "超时文档");
+
+        assertEquals("PARSE_FAILED", result.getParseStatus());
+        assertTrue(result.getParseError().contains("超时"));
+        assertTrue(process.destroyed);
+        verify(chunkRepo, never()).save(any());
+    }
+
+    @Test
+    void pdfProcessConsumesStdoutAndStderrConcurrently() throws Exception {
+        CyclicBarrier bothStreamsBeingRead = new CyclicBarrier(2);
+        String json = "{\"ok\":true,\"pages\":1,\"page_texts\":[\"PDF TEXT\"],\"text\":\"PDF TEXT\"}";
+        CoordinatedInputStream stdout = new CoordinatedInputStream(
+                json.getBytes(StandardCharsets.UTF_8), bothStreamsBeingRead);
+        CoordinatedInputStream stderr = new CoordinatedInputStream(
+                "warning".getBytes(StandardCharsets.UTF_8), bothStreamsBeingRead);
+        ControlledProcess process = new ControlledProcess(stdout, stderr, true);
+        KnowledgeContentExtractor extractor = new KnowledgeContentExtractor(mapper, "python", "unused.py",
+                1000, command -> process);
+        Path source = tempDir.resolve("streams.pdf");
+        Files.write(source, new byte[]{1});
+
+        KnowledgeContentExtractor.ExtractionResult result = extractor.extract(attachment(6L, "pdf", source));
+
+        assertEquals("PDF TEXT", result.pages().get(0).text());
+        assertTrue(process.waitCalled);
+        assertTrue(stdout.consumed);
+        assertTrue(stderr.consumed);
     }
 
     @Test
@@ -386,6 +462,106 @@ class KnowledgeServiceTest {
     }
 
     @Test
+    void manualCaseSourceUsesPublishedDocumentVersionAndVerifiedPage() {
+        KnowledgeDocument source = document(5L, "PUBLISHED", "PARSED");
+        source.setVersion(3);
+        when(documentRepo.findById(5L)).thenReturn(Optional.of(source));
+        when(chunkRepo.existsByDocumentIdAndPageNo(5L, 12)).thenReturn(true);
+        KnowledgeCase input = caseWithStatus(null, "PUBLISHED", "有来源案例");
+        input.setSourceDocumentId(5L);
+        input.setSourcePageNo(12);
+        input.setSourceVersion(999);
+        KnowledgeCaseService service = caseService(expert());
+
+        KnowledgeCase saved = service.saveCase(input);
+
+        assertEquals(5L, saved.getSourceDocumentId());
+        assertEquals(12, saved.getSourcePageNo());
+        assertEquals(3, saved.getSourceVersion());
+        verify(caseRepo).save(saved);
+    }
+
+    @Test
+    void manualCaseSourceMustExistAndBePublished() {
+        KnowledgeCase input = caseWithStatus(null, "PUBLISHED", "来源校验");
+        input.setSourceDocumentId(5L);
+        input.setSourcePageNo(1);
+        when(documentRepo.findById(5L)).thenReturn(Optional.empty());
+        KnowledgeCaseService service = caseService(expert());
+
+        assertEquals(404, statusOf(assertThrows(ResponseStatusException.class,
+                () -> service.saveCase(input))));
+
+        KnowledgeDocument reviewed = document(5L, "REVIEWED", "PARSED");
+        when(documentRepo.findById(5L)).thenReturn(Optional.of(reviewed));
+        assertEquals(409, statusOf(assertThrows(ResponseStatusException.class,
+                () -> service.saveCase(input))));
+        verify(caseRepo, never()).save(any());
+    }
+
+    @Test
+    void manualCaseSourceMustBeAuthorizedAndMatchCaseEquipment() {
+        PlatformUser twoEquipmentExpert = new PlatformUser(
+                "expert-01", "设备专家", Set.of("EXPERT"), Set.of(7L, 8L));
+        KnowledgeDocument otherEquipment = document(5L, "PUBLISHED", "PARSED");
+        otherEquipment.setEquipmentId(8L);
+        when(documentRepo.findById(5L)).thenReturn(Optional.of(otherEquipment));
+        KnowledgeCase input = caseWithStatus(null, "PUBLISHED", "设备不匹配");
+        input.setSourceDocumentId(5L);
+        input.setSourcePageNo(1);
+        KnowledgeCaseService service = caseService(twoEquipmentExpert);
+
+        IllegalArgumentException mismatch = assertThrows(IllegalArgumentException.class,
+                () -> service.saveCase(input));
+
+        assertTrue(mismatch.getMessage().contains("设备不匹配"));
+        otherEquipment.setPermissionScope("PLATFORM_ADMIN");
+        ResponseStatusException forbidden = assertThrows(ResponseStatusException.class,
+                () -> service.saveCase(input));
+        assertEquals(403, statusOf(forbidden));
+        verify(caseRepo, never()).save(any());
+    }
+
+    @Test
+    void manualCaseSourcePageMustExistInOriginalDocument() {
+        KnowledgeDocument source = document(5L, "PUBLISHED", "PARSED");
+        when(documentRepo.findById(5L)).thenReturn(Optional.of(source));
+        when(chunkRepo.existsByDocumentIdAndPageNo(5L, 12)).thenReturn(false);
+        KnowledgeCase input = caseWithStatus(null, "PUBLISHED", "页码校验");
+        input.setSourceDocumentId(5L);
+        input.setSourcePageNo(12);
+        KnowledgeCaseService service = caseService(expert());
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.saveCase(input));
+
+        assertTrue(error.getMessage().contains("页码"));
+        verify(caseRepo, never()).save(any());
+    }
+
+    @Test
+    void caseCitationsKeepRealSourceLocationOrExplicitlyReportNoDocumentSource() {
+        KnowledgeCase sourced = caseWithStatus(11L, "PUBLISHED", "泵振动升高");
+        sourced.setSourceDocumentId(5L);
+        sourced.setSourcePageNo(12);
+        sourced.setSourceVersion(3);
+        KnowledgeCase unsourced = caseWithStatus(12L, "PUBLISHED", "泵振动升高");
+        when(caseRepo.findSearchable(7L, List.of("EXPERT"))).thenReturn(List.of(sourced, unsourced));
+        KnowledgeSearchService service = searchService(expert());
+
+        List<Map<String, Object>> result = service.search(7L, "振动", 10);
+
+        assertEquals(12, result.get(0).get("pageNo"));
+        assertEquals(3, result.get(0).get("version"));
+        assertEquals("DOCUMENT", result.get(0).get("sourceStatus"));
+        assertNull(result.get(1).get("documentId"));
+        assertNull(result.get(1).get("pageNo"));
+        assertNull(result.get(1).get("version"));
+        assertEquals("NO_DOCUMENT_SOURCE", result.get(1).get("sourceStatus"));
+        assertEquals("无文档来源", result.get(1).get("sourceMessage"));
+    }
+
+    @Test
     void caseReviewPublishesOnlyPendingCaseWithServerReviewer() {
         KnowledgeCase value = caseWithStatus(11L, "PENDING", "泵振动升高");
         when(caseRepo.findById(11L)).thenReturn(Optional.of(value));
@@ -439,6 +615,27 @@ class KnowledgeServiceTest {
     }
 
     @Test
+    void controllerDoesNotBindInternalCaseSourceFields() throws Exception {
+        KnowledgeDocumentService documents = mock(KnowledgeDocumentService.class);
+        KnowledgeCaseService cases = mock(KnowledgeCaseService.class);
+        KnowledgeSearchService search = mock(KnowledgeSearchService.class);
+        when(cases.saveCase(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new KnowledgeController(documents, cases, search)).build();
+
+        mvc.perform(post("/api/knowledge/cases").contentType("application/json")
+                        .content("{\"equipmentId\":7,\"title\":\"手工案例\",\"sourceAnomalyId\":91,"
+                                + "\"sourceDraftId\":92,\"sourceVersion\":99,\"reviewStatus\":\"PUBLISHED\"}"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<KnowledgeCase> captor = ArgumentCaptor.forClass(KnowledgeCase.class);
+        verify(cases).saveCase(captor.capture());
+        assertNull(captor.getValue().getSourceAnomalyId());
+        assertNull(captor.getValue().getSourceDraftId());
+        assertNull(captor.getValue().getSourceVersion());
+        assertEquals("PENDING", captor.getValue().getReviewStatus());
+    }
+
+    @Test
     void controllerExposesAllPlannedKnowledgeRoutes() throws Exception {
         KnowledgeDocumentService documents = mock(KnowledgeDocumentService.class);
         KnowledgeCaseService cases = mock(KnowledgeCaseService.class);
@@ -470,6 +667,42 @@ class KnowledgeServiceTest {
     }
 
     @Test
+    void controllerRejectsFractionalDocumentIdentifiers() throws Exception {
+        KnowledgeDocumentService documents = mock(KnowledgeDocumentService.class);
+        KnowledgeCaseService cases = mock(KnowledgeCaseService.class);
+        KnowledgeSearchService search = mock(KnowledgeSearchService.class);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new KnowledgeController(documents, cases, search)).build();
+
+        mvc.perform(post("/api/knowledge/documents").contentType("application/json")
+                        .content("{\"attachmentId\":3,\"equipmentId\":7.9,\"title\":\"非法设备\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/knowledge/documents").contentType("application/json")
+                        .content("{\"attachmentId\":3.2,\"equipmentId\":7,\"title\":\"非法附件\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(documents, cases, search);
+    }
+
+    @Test
+    void controllerRejectsFractionalCaseIdentifiers() throws Exception {
+        KnowledgeDocumentService documents = mock(KnowledgeDocumentService.class);
+        KnowledgeCaseService cases = mock(KnowledgeCaseService.class);
+        KnowledgeSearchService search = mock(KnowledgeSearchService.class);
+        when(cases.saveCase(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new KnowledgeController(documents, cases, search)).build();
+
+        mvc.perform(post("/api/knowledge/cases").contentType("application/json")
+                        .content("{\"equipmentId\":7.9,\"title\":\"非法设备\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/knowledge/cases").contentType("application/json")
+                        .content("{\"equipmentId\":7,\"title\":\"非法页码\",\"sourceDocumentId\":5,"
+                                + "\"sourcePageNo\":1.5}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(documents, cases, search);
+    }
+
+    @Test
     void controllerReturnsExplicitNotFoundConflictAndBadRequestErrors() throws Exception {
         KnowledgeDocumentService documents = mock(KnowledgeDocumentService.class);
         KnowledgeCaseService cases = mock(KnowledgeCaseService.class);
@@ -488,6 +721,84 @@ class KnowledgeServiceTest {
                 .andExpect(status().isBadRequest());
     }
 
+    private static class CoordinatedInputStream extends ByteArrayInputStream {
+        private final CyclicBarrier barrier;
+        private volatile boolean consumed;
+
+        private CoordinatedInputStream(byte[] bytes, CyclicBarrier barrier) {
+            super(bytes);
+            this.barrier = barrier;
+        }
+
+        @Override
+        public byte[] readAllBytes() {
+            try {
+                barrier.await(2, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                throw new java.io.UncheckedIOException(new IOException("stdout/stderr 未并发读取", e));
+            }
+            byte[] result = super.readAllBytes();
+            consumed = true;
+            return result;
+        }
+    }
+
+    private static class ControlledProcess extends Process {
+        private final InputStream stdout;
+        private final InputStream stderr;
+        private final boolean finishes;
+        private volatile boolean waitCalled;
+        private volatile boolean destroyed;
+
+        private ControlledProcess(InputStream stdout, InputStream stderr, boolean finishes) {
+            this.stdout = stdout;
+            this.stderr = stderr;
+            this.finishes = finishes;
+        }
+
+        @Override
+        public OutputStream getOutputStream() {
+            return OutputStream.nullOutputStream();
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            return stdout;
+        }
+
+        @Override
+        public InputStream getErrorStream() {
+            return stderr;
+        }
+
+        @Override
+        public boolean waitFor(long timeout, TimeUnit unit) {
+            waitCalled = true;
+            return finishes;
+        }
+
+        @Override
+        public int waitFor() {
+            return 0;
+        }
+
+        @Override
+        public int exitValue() {
+            return 0;
+        }
+
+        @Override
+        public Process destroyForcibly() {
+            destroyed = true;
+            return this;
+        }
+
+        @Override
+        public void destroy() {
+            destroyed = true;
+        }
+    }
+
     private KnowledgeDocumentService documentService(PlatformUser user, KnowledgeContentExtractor extractor) {
         when(documentRepo.save(any(KnowledgeDocument.class))).thenAnswer(invocation -> {
             KnowledgeDocument value = invocation.getArgument(0);
@@ -501,7 +812,8 @@ class KnowledgeServiceTest {
 
     private KnowledgeCaseService caseService(PlatformUser user) {
         when(caseRepo.save(any(KnowledgeCase.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        return new KnowledgeCaseService(caseRepo, new PlatformAccessService(() -> user), auditService);
+        return new KnowledgeCaseService(caseRepo, documentRepo, chunkRepo,
+                new PlatformAccessService(() -> user), auditService);
     }
 
     private KnowledgeSearchService searchService(PlatformUser user) {

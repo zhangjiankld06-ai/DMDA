@@ -1,7 +1,10 @@
 package com.example.equipment.knowledge.service;
 
 import com.example.equipment.knowledge.entity.KnowledgeCase;
+import com.example.equipment.knowledge.entity.KnowledgeDocument;
 import com.example.equipment.knowledge.repository.KnowledgeCaseRepository;
+import com.example.equipment.knowledge.repository.KnowledgeChunkRepository;
+import com.example.equipment.knowledge.repository.KnowledgeDocumentRepository;
 import com.example.equipment.platform.access.PlatformAccessService;
 import com.example.equipment.platform.audit.PlatformAuditService;
 import com.example.equipment.platform.identity.PlatformUser;
@@ -15,12 +18,15 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
 public class KnowledgeCaseService {
 
     private final KnowledgeCaseRepository caseRepository;
+    private final KnowledgeDocumentRepository documentRepository;
+    private final KnowledgeChunkRepository chunkRepository;
     private final PlatformAccessService accessService;
     private final PlatformAuditService auditService;
 
@@ -35,6 +41,7 @@ public class KnowledgeCaseService {
             if (value.getTitle() == null || value.getTitle().isBlank()) {
                 throw new IllegalArgumentException("案例标题不能为空");
             }
+            validateDocumentSource(value, actor);
             LocalDateTime now = LocalDateTime.now();
             value.setId(null);
             value.setTitle(value.getTitle().trim());
@@ -84,6 +91,33 @@ public class KnowledgeCaseService {
         }
     }
 
+    private void validateDocumentSource(KnowledgeCase value, PlatformUser actor) {
+        if (value.getSourceDocumentId() == null) {
+            value.setSourcePageNo(null);
+            value.setSourceVersion(null);
+            return;
+        }
+        if (value.getSourcePageNo() == null || value.getSourcePageNo() <= 0) {
+            throw new IllegalArgumentException("有文档来源的案例必须提供有效来源页码");
+        }
+        KnowledgeDocument source = documentRepository.findById(value.getSourceDocumentId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "来源文档不存在"));
+        accessService.requireEquipmentRead(source.getEquipmentId());
+        if (!allowedScopes(actor).contains(source.getPermissionScope())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权限引用该来源文档");
+        }
+        if (!Objects.equals(value.getEquipmentId(), source.getEquipmentId())) {
+            throw new IllegalArgumentException("来源文档与案例设备不匹配");
+        }
+        if (!"PUBLISHED".equals(source.getReviewStatus()) || !"PARSED".equals(source.getParseStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "来源文档必须已发布且解析成功");
+        }
+        if (!chunkRepository.existsByDocumentIdAndPageNo(source.getId(), value.getSourcePageNo())) {
+            throw new IllegalArgumentException("来源文档不存在该页码");
+        }
+        value.setSourceVersion(source.getVersion());
+    }
+
     private void authorizeExisting(KnowledgeCase value) {
         PlatformUser user = accessService.requireAuthenticated();
         accessService.requirePermission(PlatformAccessService.KNOWLEDGE_REVIEW);
@@ -115,6 +149,9 @@ public class KnowledgeCaseService {
         result.put("reviewStatus", value.getReviewStatus());
         result.put("reviewerId", value.getReviewerId());
         result.put("permissionScope", value.getPermissionScope());
+        result.put("sourceDocumentId", value.getSourceDocumentId());
+        result.put("sourcePageNo", value.getSourcePageNo());
+        result.put("sourceVersion", value.getSourceVersion());
         return result;
     }
 

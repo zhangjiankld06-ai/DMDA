@@ -39,11 +39,10 @@ def clean_text(text):
 
 
 def ocr_image(path):
-    """调用 Windows OCR（结果写文件，避免控制台编码问题），返回文本行列表"""
-    out_file = os.path.join(tempfile.gettempdir(), "_ocr_out.txt")
+    """调用 Windows OCR；每次使用独立临时文件，避免并行调用相互覆盖。"""
+    fd, out_file = tempfile.mkstemp(prefix="_ocr_out_", suffix=".txt")
+    os.close(fd)
     try:
-        if os.path.exists(out_file):
-            os.remove(out_file)
         exe = PS_EXE if os.path.exists(PS_EXE) else "powershell"
         # WinRT 的 GetFileFromPathAsync 只认 Windows 反斜杠路径
         win_path = os.path.abspath(path).replace("/", "\\")
@@ -63,6 +62,11 @@ def ocr_image(path):
         return lines
     except Exception:
         return None
+    finally:
+        try:
+            os.remove(out_file)
+        except FileNotFoundError:
+            pass
 
 
 def extract_pdf(path, max_pages=3, render_pages=False):
@@ -91,11 +95,12 @@ def extract_pdf(path, max_pages=3, render_pages=False):
         # 无文字层：OCR 兜底（本地），同时给出渲染图供视觉模型
         ocr_lines = []
         for i in range(n):
-            if not pngs:
-                pix = doc[i].get_pixmap(dpi=200)
-                out = os.path.join(tempfile.gettempdir(), f"_pdfpage_{os.getpid()}_{i}.png")
-                pix.save(out)
-                pngs.append(out)
+            if i < len(pngs):
+                continue
+            pix = doc[i].get_pixmap(dpi=200)
+            out = os.path.join(tempfile.gettempdir(), f"_pdfpage_{os.getpid()}_{i}.png")
+            pix.save(out)
+            pngs.append(out)
         ocr_pages = []
         for p in pngs:
             lines = ocr_image(p)

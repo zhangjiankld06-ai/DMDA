@@ -11,4 +11,6 @@ public interface KnowledgeChunkRepository extends JpaRepository<KnowledgeChunk, 
     List<KnowledgeChunk> findByDocumentIdOrderByChunkNoAsc(Long documentId);
 
     List<KnowledgeChunk> findByDocumentIdInOrderByDocumentIdAscChunkNoAsc(Collection<Long> documentIds);
+
+    boolean existsByDocumentIdAndPageNo(Long documentId, Integer pageNo);
 }

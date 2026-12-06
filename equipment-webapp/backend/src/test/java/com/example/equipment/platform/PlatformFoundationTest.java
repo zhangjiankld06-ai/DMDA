@@ -400,7 +400,8 @@ class PlatformFoundationTest {
                 "vector_ref", "metadata_json", "created_at"));
         tables.put("knowledge_case", Set.of("id", "equipment_type", "equipment_id", "title", "symptom",
                 "fault_part", "cause", "inspection_process", "action", "repair_result", "permission_scope",
-                "source_document_id", "source_anomaly_id", "source_draft_id", "review_status", "reviewer_id",
+                "source_document_id", "source_page_no", "source_version", "source_anomaly_id", "source_draft_id",
+                "review_status", "reviewer_id",
                 "reviewed_at", "created_by", "created_at", "updated_at"));
         tables.put("anomaly_event", Set.of("id", "event_no", "equipment_id", "description", "source",
                 "status", "created_by", "created_at", "updated_at"));

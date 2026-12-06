@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -51,7 +52,19 @@ public class KnowledgeController {
     }
 
     @PostMapping("/cases")
-    public KnowledgeCase saveCase(@RequestBody KnowledgeCase value) {
+    public KnowledgeCase saveCase(@RequestBody KnowledgeCaseCreateRequest request) {
+        KnowledgeCase value = new KnowledgeCase();
+        value.setEquipmentType(request.equipmentType());
+        value.setEquipmentId(mathematicalLong(request.equipmentId(), "equipmentId"));
+        value.setTitle(request.title());
+        value.setSymptom(request.symptom());
+        value.setFaultPart(request.faultPart());
+        value.setCause(request.cause());
+        value.setInspectionProcess(request.inspectionProcess());
+        value.setAction(request.action());
+        value.setRepairResult(request.repairResult());
+        value.setSourceDocumentId(mathematicalLong(request.sourceDocumentId(), "sourceDocumentId"));
+        value.setSourcePageNo(mathematicalInt(request.sourcePageNo(), "sourcePageNo"));
         return caseService.saveCase(value);
     }
 
@@ -81,11 +94,25 @@ public class KnowledgeController {
     private Long requiredLong(Map<String, Object> body, String name) {
         Object value = body.get(name);
         if (value == null) throw new IllegalArgumentException(name + " 不能为空");
-        if (value instanceof Number number) return number.longValue();
+        return mathematicalLong(value, name);
+    }
+
+    private Long mathematicalLong(Object value, String name) {
+        if (value == null) return null;
         try {
-            return Long.valueOf(String.valueOf(value));
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(name + " 必须是整数", e);
+            return new BigDecimal(String.valueOf(value)).longValueExact();
+        } catch (NumberFormatException | ArithmeticException e) {
+            throw new IllegalArgumentException(name + " 必须是数学意义上的整数", e);
+        }
+    }
+
+    private Integer mathematicalInt(Object value, String name) {
+        Long parsed = mathematicalLong(value, name);
+        if (parsed == null) return null;
+        try {
+            return Math.toIntExact(parsed);
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException(name + " 超出整数范围", e);
         }
     }
 

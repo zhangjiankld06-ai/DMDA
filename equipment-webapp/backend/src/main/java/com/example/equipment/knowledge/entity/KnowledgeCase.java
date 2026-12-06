@@ -58,6 +58,12 @@ public class KnowledgeCase {
     @Column(name = "source_document_id")
     private Long sourceDocumentId;
 
+    @Column(name = "source_page_no")
+    private Integer sourcePageNo;
+
+    @Column(name = "source_version")
+    private Integer sourceVersion;
+
     @Column(name = "source_anomaly_id")
     private Long sourceAnomalyId;
 

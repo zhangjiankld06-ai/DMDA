@@ -113,12 +113,17 @@ public class KnowledgeSearchService {
 
     private Map<String, Object> caseCitation(KnowledgeCase value, String original, int score) {
         Map<String, Object> result = new LinkedHashMap<>();
+        boolean validDocumentSource = value.getSourceDocumentId() != null
+                && value.getSourcePageNo() != null && value.getSourceVersion() != null;
         result.put("citationId", value.getId());
-        result.put("documentId", value.getSourceDocumentId());
-        result.put("pageNo", null);
+        result.put("documentId", validDocumentSource ? value.getSourceDocumentId() : null);
+        result.put("pageNo", validDocumentSource ? value.getSourcePageNo() : null);
         result.put("excerpt", abbreviate(original));
         result.put("score", score);
+        result.put("version", validDocumentSource ? value.getSourceVersion() : null);
         result.put("sourceType", "CASE");
+        result.put("sourceStatus", validDocumentSource ? "DOCUMENT" : "NO_DOCUMENT_SOURCE");
+        result.put("sourceMessage", validDocumentSource ? null : "无文档来源");
         result.put("title", value.getTitle());
         return result;
     }
