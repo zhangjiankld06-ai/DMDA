@@ -317,6 +317,45 @@ class PlatformFoundationTest {
         assertForeignKey(migration, "knowledge_case", "equipment_id", "equipment");
     }
 
+    @Test
+    void legacyKnowledgeCaseUpgradeAddsSourceColumnsWithCurrentSchemaTypes() throws Exception {
+        String legacyTable = """
+                CREATE TABLE knowledge_case (
+                  id BIGINT PRIMARY KEY,
+                  source_document_id BIGINT,
+                  source_anomaly_id BIGINT
+                )
+                """;
+        Set<String> legacyColumns = columnsOf(legacyTable);
+        assertFalse(legacyColumns.contains("source_page_no"));
+        assertFalse(legacyColumns.contains("source_version"));
+
+        Path upgradePath = Path.of("..", "scripts", "migration_20261206_knowledge_case_source.sql");
+        assertTrue(Files.exists(upgradePath), "缺少旧版 knowledge_case 独立升级脚本");
+        String upgrade = Files.readString(upgradePath);
+        Matcher alter = Pattern.compile("ALTER\\s+TABLE\\s+knowledge_case\\b(.*?);",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(upgrade);
+        assertTrue(alter.find(), "升级脚本必须 ALTER 旧 knowledge_case 表");
+        Matcher addColumn = Pattern.compile(
+                "ADD\\s+COLUMN\\s+(source_page_no|source_version)\\s+(INT)\\s+NULL",
+                Pattern.CASE_INSENSITIVE).matcher(alter.group(1));
+        Map<String, String> addedTypes = new LinkedHashMap<>();
+        while (addColumn.find()) {
+            addedTypes.put(addColumn.group(1).toLowerCase(), addColumn.group(2).toUpperCase());
+        }
+        Set<String> upgradedColumns = new java.util.HashSet<>(legacyColumns);
+        upgradedColumns.addAll(addedTypes.keySet());
+
+        assertEquals(Map.of("source_page_no", "INT", "source_version", "INT"), addedTypes);
+        assertTrue(upgradedColumns.containsAll(Set.of("source_page_no", "source_version")));
+        String currentSchema = createStatements(script("schema_ledger.sql")).get("knowledge_case");
+        assertTrue(canonical(currentSchema).contains("source_page_no INT"));
+        assertTrue(canonical(currentSchema).contains("source_version INT"));
+        assertFalse(upgrade.toUpperCase().contains("CREATE TABLE"), "升级脚本不得重复建新表");
+        assertTrue(upgrade.contains("仅适用于已存在旧版 knowledge_case 表"));
+        assertTrue(upgrade.contains("不得对新库重复执行"));
+    }
+
     private void assertForeignKey(Map<String, String> statements, String table, String column,
                                   String referencedTable) {
         String constraintName = switch (table) {
