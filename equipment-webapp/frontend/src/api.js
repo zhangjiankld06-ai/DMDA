@@ -19,6 +19,9 @@ export function fetchStats() {
 export function fetchDetail(id) {
   return api.get(`/equipments/${id}`);
 }
+export function fetchEquipmentOverview(id) {
+  return api.get(`/platform/equipment/${id}/overview`);
+}
 
 // ==================== 台账业务 ====================
 export function uploadLedger(file, templateCode, candidates, onProgress) {
@@ -79,6 +82,29 @@ export function fetchAttachmentStats() {
 }
 export function attachmentDownloadUrl(id) {
   return `/api/ledger/attachments/${id}/download`;
+}
+
+// ==================== 设备知识中心 ====================
+export function registerKnowledgeDocument(body) {
+  return api.post('/knowledge/documents', body);
+}
+export function reviewKnowledgeDocument(id) {
+  return api.post(`/knowledge/documents/${id}/review`);
+}
+export function publishKnowledgeDocument(id) {
+  return api.post(`/knowledge/documents/${id}/publish`);
+}
+export function fetchKnowledgeDocumentCitations(id) {
+  return api.get(`/knowledge/documents/${id}/citations`);
+}
+export function createKnowledgeCase(body) {
+  return api.post('/knowledge/cases', body);
+}
+export function reviewKnowledgeCase(id) {
+  return api.post(`/knowledge/cases/${id}/review`);
+}
+export function searchKnowledgeCases(equipmentId, query, limit = 10) {
+  return api.get('/knowledge/cases/search', { params: { equipmentId, query, limit } });
 }
 
 // ==================== 智能识别（图片/PDF → 字段 → 模板） ====================

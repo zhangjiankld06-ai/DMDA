@@ -4,7 +4,7 @@ import {
   ApartmentOutlined, DashboardOutlined, ScanOutlined,
   DatabaseOutlined, TableOutlined, CheckCircleOutlined, HistoryOutlined,
   ProfileOutlined, SafetyCertificateOutlined, ReadOutlined, FileSearchOutlined,
-  RobotOutlined,
+  RobotOutlined, DeploymentUnitOutlined,
 } from '@ant-design/icons';
 
 import FlowPage from './pages/FlowPage';
@@ -19,6 +19,7 @@ import ArchivePage from './pages/ArchivePage';
 import StdlibPage from './pages/StdlibPage';
 import RulesPage from './pages/RulesPage';
 import KnowPage from './pages/KnowPage';
+import EquipmentOverviewPage from './pages/EquipmentOverviewPage';
 import LogsPage from './pages/LogsPage';
 import AgentPanel from './components/AgentPanel';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -44,6 +45,7 @@ const MENU = [
       { key: 'rules', label: '规则库', icon: <SafetyCertificateOutlined /> },
       { key: 'know', label: '知识沉淀', icon: <ReadOutlined /> },
       { key: 'logs', label: '运行日志', icon: <FileSearchOutlined /> },
+      { key: 'equipment-overview', label: '设备全景', icon: <DeploymentUnitOutlined /> },
     ],
   },
 ];
@@ -58,8 +60,9 @@ const TITLES = {
   archive: ['入库与追溯', '每次入库的新增/更新动作与字段级变更留痕'],
   stdlib: ['字段标准库', '模板 × 字段清单，识别与校验均以此为准'],
   rules: ['规则库', '必填/长度/格式/字典/类型/范围/重复/日期逻辑，可启停'],
-  know: ['知识沉淀', '缺陷、检修、RCA 案例的知识化沉淀（规划中）'],
+  know: ['知识中心', '文档登记、案例审核发布、已发布知识检索与原文引用'],
   logs: ['运行日志', '批次轨迹与入库留痕全量记录'],
+  'equipment-overview': ['设备全景', '查看受限设备主对象与外部系统编码映射'],
 };
 
 export default function App() {
@@ -121,8 +124,9 @@ export default function App() {
       case 'archive': return <ArchivePage batchId={batchId} onSelectBatch={setBatchId} />;
       case 'stdlib': return <StdlibPage />;
       case 'rules': return <RulesPage onGo={go} />;
-      case 'know': return <KnowPage />;
+      case 'know': return <KnowPage agentOpen={agentOpen} />;
       case 'logs': return <LogsPage />;
+      case 'equipment-overview': return <EquipmentOverviewPage />;
       default: return <CockpitPage onGo={go} />;
     }
   };
