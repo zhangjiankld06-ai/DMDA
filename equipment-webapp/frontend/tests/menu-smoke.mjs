@@ -4,9 +4,11 @@ import { withPage, shotDir } from './helpers/edge.mjs';
 
 const pageUrl = process.env.APP_URL || 'http://127.0.0.1:5183/';
 const MENU_KEYS = [
-  'flow', 'cockpit', 'pool', 'extract', 'master', 'verify', 'archive',
-  'stdlib', 'rules', 'know', 'logs', 'equipment-overview', 'analysis', 'review-tasks',
+  'pool', 'extract', 'master', 'verify', 'archive', 'stdlib', 'rules', 'logs',
+  'know', 'equipment-overview', 'analysis', 'review-tasks', 'flow', 'cockpit',
 ];
+const MODULE_LABELS = ['智能台账', '知识中心', '设备全景', '异常处置', '审核任务', '智能体工作台'];
+const LEDGER_KEYS = new Set(['pool', 'extract', 'master', 'verify', 'archive', 'stdlib', 'rules', 'logs']);
 const PAGE_TITLES = {
   flow: '流程总览', cockpit: '总览驾驶舱', pool: '数据池', extract: '识别与抽取',
   master: '设备主数据', verify: '补齐与确认', archive: '入库与追溯', stdlib: '字段标准库',
@@ -117,6 +119,26 @@ await withPage(async (page) => {
   const screenshot = page.screenshot;
   const menuKeys = () => evaluate(
     `[...document.querySelectorAll('.app-sider .ant-menu-item')].map(i => ${JSON.stringify(MENU_KEYS)}.find(k => i.dataset.menuId.endsWith('-' + k)))`);
+  const topLevelLabels = () => evaluate(
+    `[...document.querySelector('.app-sider .ant-menu-root').children]
+      .filter(el => el.classList.contains('ant-menu-item') || el.classList.contains('ant-menu-submenu'))
+      .map(el => el.querySelector(':scope > .ant-menu-submenu-title, :scope > .ant-menu-title-content')?.textContent.trim() || el.textContent.trim())`);
+  const isModuleOpen = label => evaluate(`(() => {
+    const title = [...document.querySelectorAll('.app-sider .ant-menu-submenu-title')]
+      .find(el => el.textContent.trim() === ${JSON.stringify(label)});
+    return title?.parentElement.classList.contains('ant-menu-submenu-open') || false;
+  })()`);
+  const setModuleOpen = async (label, expected) => {
+    if (await isModuleOpen(label) !== expected) {
+      await evaluate(`[...document.querySelectorAll('.app-sider .ant-menu-submenu-title')]
+        .find(el => el.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    }
+    await until(`(() => {
+      const title = [...document.querySelectorAll('.app-sider .ant-menu-submenu-title')]
+        .find(el => el.textContent.trim() === ${JSON.stringify(label)});
+      return !!title && title.parentElement.classList.contains('ant-menu-submenu-open') === ${expected};
+    })()`, `${label}应${expected ? '展开' : '折叠'}`);
+  };
   const until = async (expression, label) => {
     for (let i = 0; i < 60; i += 1) {
       if (await evaluate(expression)) return;
@@ -132,24 +154,31 @@ await withPage(async (page) => {
   }
   await wait(800);
 
-  // 1. 原有 12 项顺序不变，异常处置与审核任务追加在最后；上传仍不是菜单。
+  // 1. 六个一级模块符合平台结构，原有 14 个页面作为子页面完整保留。
+  assert.deepEqual(await topLevelLabels(), MODULE_LABELS, '侧栏应显示六个平台一级模块');
+  assert.equal(await evaluate(`document.querySelector('.logo-title').textContent`), '设备智能中枢');
+  assert.equal(await evaluate(`document.querySelector('.logo-sub').textContent`), '设备完整性 · 大庆炼化');
   const keys = await menuKeys();
-  assert.deepEqual(keys, MENU_KEYS, '侧栏应保留原有 12 项并在末尾新增异常处置与审核任务');
+  assert.deepEqual(keys, MENU_KEYS, '两个子模块默认展开，14 个页面入口应全部可达');
   assert.ok(!keys.includes('upload'), '侧栏不应再有"资料上传"');
-  assert.equal(keys.slice(0, 4).join(','), 'flow,cockpit,pool,extract');
+  assert.equal(keys.slice(0, 4).join(','), 'pool,extract,master,verify');
   assert.ok(keys.indexOf('pool') < keys.indexOf('extract'), '数据池应在识别与抽取上方');
   assert.equal(await evaluate(`document.body.innerText.includes('资料上传')`), false, '初始页面不应出现"资料上传"');
 
-  // 2. 逐页打开全部 14 个菜单，验证各自真实页面标记而不是只看菜单 DOM。
+  // 2. 折叠两个子模块，再按需展开并逐页打开全部 14 个真实页面。
+  await setModuleOpen('智能台账', false);
+  await setModuleOpen('智能体工作台', false);
   const opened = [];
   for (const key of MENU_KEYS) {
+    const parent = LEDGER_KEYS.has(key) ? '智能台账' : ['flow', 'cockpit'].includes(key) ? '智能体工作台' : null;
+    if (parent) await setModuleOpen(parent, true);
     await evaluate(`document.querySelector('.app-sider [data-menu-id$="-${key}"]').click()`);
     await until(`document.querySelector('.page-title')?.textContent === ${JSON.stringify(PAGE_TITLES[key])}`, `${key} 页标题未加载`);
     await until(PAGE_MARKERS[key], `${key} 页面内容未加载`);
     assert.equal(await evaluate(`document.querySelector('.app-content').innerText.includes('页面渲染出错')`), false, `${key} 页面进入错误边界`);
     opened.push(key);
   }
-  assert.deepEqual(opened, MENU_KEYS, '必须逐页打开并验证所有菜单');
+  assert.deepEqual(opened, MENU_KEYS, '折叠展开后仍必须进入全部 14 个页面');
 
   // 清除逐页浏览产生的批次上下文，再独立验证上传弹窗和数据池交互。
   await page.send('Page.navigate', { url: pageUrl });
@@ -269,7 +298,7 @@ await withPage(async (page) => {
 
   assert.deepEqual(writes, [], '菜单回归不应产生任何写请求');
   assert.deepEqual(page.errors.filter(Boolean), [], '浏览器不应有未捕获异常');
-  console.log(`Frontend smoke passed: opened and verified ${opened.length} pages individually; existing 12 menus keep order; analysis and review tasks added.`);
+  console.log(`Frontend smoke passed: six platform modules collapse/expand correctly; ${opened.length} pages opened individually; brand updated to 设备智能中枢.`);
   console.log(`Pool passed: fuzzy search -> ${tplCode}, default newest, batch switching and all-batches merge (${ov.rowCount} rows).`);
   console.log('Screenshots:', shotDir);
 }, { url: 'about:blank', port: 9224 });

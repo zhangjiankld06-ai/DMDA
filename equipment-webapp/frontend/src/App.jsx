@@ -31,25 +31,25 @@ const { Header, Sider, Content } = Layout;
 
 const MENU = [
   {
-    key: 'workbench', label: '智能体工作台', type: 'group', children: [
-      { key: 'flow', label: '流程总览', icon: <ApartmentOutlined /> },
-      { key: 'cockpit', label: '总览驾驶舱', icon: <DashboardOutlined /> },
+    key: 'ledger', label: '智能台账', icon: <DatabaseOutlined />, children: [
       { key: 'pool', label: '数据池', icon: <DatabaseOutlined /> },
       { key: 'extract', label: '识别与抽取', icon: <ScanOutlined /> },
       { key: 'master', label: '设备主数据', icon: <TableOutlined /> },
       { key: 'verify', label: '补齐与确认', icon: <CheckCircleOutlined /> },
       { key: 'archive', label: '入库与追溯', icon: <HistoryOutlined /> },
-    ],
-  },
-  {
-    key: 'knowledge', label: '知识与档案', type: 'group', children: [
       { key: 'stdlib', label: '字段标准库', icon: <ProfileOutlined /> },
       { key: 'rules', label: '规则库', icon: <SafetyCertificateOutlined /> },
-      { key: 'know', label: '知识沉淀', icon: <ReadOutlined /> },
       { key: 'logs', label: '运行日志', icon: <FileSearchOutlined /> },
-      { key: 'equipment-overview', label: '设备全景', icon: <DeploymentUnitOutlined /> },
-      { key: 'analysis', label: '异常处置', icon: <WarningOutlined /> },
-      { key: 'review-tasks', label: '审核任务', icon: <AuditOutlined /> },
+    ],
+  },
+  { key: 'know', label: '知识中心', icon: <ReadOutlined /> },
+  { key: 'equipment-overview', label: '设备全景', icon: <DeploymentUnitOutlined /> },
+  { key: 'analysis', label: '异常处置', icon: <WarningOutlined /> },
+  { key: 'review-tasks', label: '审核任务', icon: <AuditOutlined /> },
+  {
+    key: 'workbench', label: '智能体工作台', icon: <RobotOutlined />, children: [
+      { key: 'flow', label: '流程总览', icon: <ApartmentOutlined /> },
+      { key: 'cockpit', label: '总览驾驶舱', icon: <DashboardOutlined /> },
     ],
   },
 ];
@@ -73,6 +73,7 @@ const TITLES = {
 
 export default function App() {
   const [page, setPage] = useState('cockpit');
+  const [openModules, setOpenModules] = useState(['ledger', 'workbench']);
   const [batchId, setBatchId] = useState(null);
   const [currentTemplateCode, setCurrentTemplateCode] = useState(null);
   const [agentOpen, setAgentOpen] = useState(true);
@@ -107,18 +108,21 @@ export default function App() {
       .catch(() => {});
   }, [page]);
 
-  const menuWithBadge = MENU.map((g) => ({
-    ...g,
-    children: g.children.map((item) => {
-      if (item.key !== 'verify') return item;
-      return {
-        ...item,
-        label: pendingDrafts > 0 ? (
-          <Badge count={pendingDrafts} size="small" offset={[6, 0]}>{item.label}</Badge>
-        ) : item.label,
-      };
-    }),
-  }));
+  const menuWithBadge = MENU.map((item) => {
+    if (!item.children) return item;
+    return {
+      ...item,
+      children: item.children.map((child) => {
+        if (child.key !== 'verify') return child;
+        return {
+          ...child,
+          label: pendingDrafts > 0 ? (
+            <Badge count={pendingDrafts} size="small" offset={[6, 0]}>{child.label}</Badge>
+          ) : child.label,
+        };
+      }),
+    };
+  });
 
   const renderPage = () => {
     switch (page) {
@@ -159,20 +163,22 @@ export default function App() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider width={216} className="app-sider" theme="light">
+      <Sider width={232} className="app-sider" theme="light">
         <div className="logo">
           <span className="logo-icon">⚡</span>
           <div>
-            <div className="logo-title">智能台账智能体</div>
+            <div className="logo-title">设备智能中枢</div>
             <div className="logo-sub">设备完整性 · 大庆炼化</div>
           </div>
         </div>
         <Menu
           mode="inline"
           selectedKeys={[page]}
+          openKeys={openModules}
+          onOpenChange={setOpenModules}
           onClick={(e) => setPage(e.key)}
           items={menuWithBadge}
-          style={{ borderInlineEnd: 'none' }}
+          style={{ borderInlineEnd: 'none', maxHeight: 'calc(100vh - 76px)', overflowY: 'auto' }}
         />
       </Sider>
 
