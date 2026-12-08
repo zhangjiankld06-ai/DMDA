@@ -24,6 +24,20 @@ public class BatchDeleteService {
 
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> delete(Long batchId, Map<String, Object> body) {
+        try {
+            return deleteInternal(batchId, body);
+        } catch (RuntimeException original) {
+            try {
+                auditService.auditFailure("ledger", "batch.delete", "import_batch", String.valueOf(batchId),
+                        null, body, original.getMessage());
+            } catch (RuntimeException auditError) {
+                original.addSuppressed(auditError);
+            }
+            throw original;
+        }
+    }
+
+    private Map<String, Object> deleteInternal(Long batchId, Map<String, Object> body) {
         if (body == null || !Boolean.TRUE.equals(body.get("confirm"))) {
             throw new IllegalArgumentException("必须明确传入 confirm:true 才能删除批次");
         }

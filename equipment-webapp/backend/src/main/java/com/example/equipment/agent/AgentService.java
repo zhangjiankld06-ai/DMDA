@@ -484,7 +484,6 @@ public class AgentService {
                 try {
                     Long batchId = Long.parseLong(String.valueOf(args.get("batchId")));
                     templateProposalService.updateBatchContext(session.getSessionId(), batchId);
-                    session.setCurrentBatchId(batchId);
                 } catch (Exception ignored) {
                 }
             }

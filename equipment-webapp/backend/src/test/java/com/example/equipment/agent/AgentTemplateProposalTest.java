@@ -1,8 +1,10 @@
 package com.example.equipment.agent;
 
 import com.example.equipment.ledger.entity.AgentSession;
+import com.example.equipment.ledger.entity.ImportBatch;
 import com.example.equipment.ledger.repository.AgentMessageRepository;
 import com.example.equipment.ledger.repository.AgentSessionRepository;
+import com.example.equipment.ledger.repository.ImportBatchRepository;
 import com.example.equipment.ledger.service.LedgerService;
 import com.example.equipment.ledger.service.TemplateMaintenanceService;
 import com.example.equipment.packageimport.service.PackageService;
@@ -34,6 +36,7 @@ class AgentTemplateProposalTest {
     private final DeepSeekClient llm = mock(DeepSeekClient.class);
     private final TemplateMaintenanceService maintenance = mock(TemplateMaintenanceService.class);
     private final AgentSessionRepository sessionRepo = mock(AgentSessionRepository.class);
+    private final ImportBatchRepository batchRepo = mock(ImportBatchRepository.class);
     private final Map<String, AgentSession> sessions = new ConcurrentHashMap<>();
 
     @Test
@@ -166,6 +169,50 @@ class AgentTemplateProposalTest {
         assertEquals(pendingJson, session.getPendingProposalJson());
         assertEquals(proposal.get("proposalId"), session.getPendingProposalId());
         verify(sessionRepo, atLeastOnce()).findBySessionIdForUpdate("s1");
+    }
+
+    @Test
+    void batchContextRejectsMissingBatchBeforeTakingSessionLock() {
+        AgentService service = service();
+        when(batchRepo.findByIdForUpdate(404L)).thenReturn(Optional.empty());
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.updateBatchContext("missing", 404L));
+
+        assertTrue(error.getMessage().contains("批次不存在"));
+        verify(sessionRepo, never()).findBySessionIdForUpdate("missing");
+        assertNull(sessions.get("missing"));
+    }
+
+    @Test
+    void batchContextLocksBatchBeforeSessionAndThenPersistsContext() {
+        AgentService service = service();
+        AgentSession existing = new AgentSession();
+        existing.setSessionId("lock-order");
+        sessions.put("lock-order", existing);
+
+        service.updateBatchContext("lock-order", 55L);
+
+        org.mockito.InOrder order = inOrder(batchRepo, sessionRepo);
+        order.verify(batchRepo).findByIdForUpdate(55L);
+        order.verify(sessionRepo).findBySessionIdForUpdate("lock-order");
+        order.verify(sessionRepo).save(argThat(session ->
+                "lock-order".equals(session.getSessionId()) && Long.valueOf(55L).equals(session.getCurrentBatchId())));
+    }
+
+    @Test
+    void nullBatchContextOnlyClearsSessionWithoutBatchLock() {
+        AgentService service = service();
+        AgentSession existing = new AgentSession();
+        existing.setSessionId("clear");
+        existing.setCurrentBatchId(55L);
+        sessions.put("clear", existing);
+
+        service.updateBatchContext("clear", null);
+
+        assertNull(existing.getCurrentBatchId());
+        verify(batchRepo, never()).findByIdForUpdate(anyLong());
+        verify(sessionRepo).findBySessionIdForUpdate("clear");
     }
 
     @Test
@@ -333,8 +380,13 @@ class AgentTemplateProposalTest {
             return session;
         });
         PlatformAccessService accessService = new PlatformAccessService(identityProvider);
+        when(batchRepo.findByIdForUpdate(anyLong())).thenAnswer(inv -> {
+            ImportBatch batch = new ImportBatch();
+            batch.setId(inv.getArgument(0));
+            return Optional.of(batch);
+        });
         AgentTemplateProposalService proposals = new AgentTemplateProposalService(
-                sessionRepo, maintenance, accessService);
+                sessionRepo, batchRepo, maintenance, accessService);
         return new AgentService(llm, mock(LedgerService.class), mock(EquipmentService.class),
                 mock(StatsService.class), mock(EquipmentRepository.class), sessionRepo,
                 mock(AgentMessageRepository.class), mock(PackageService.class), proposals,

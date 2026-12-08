@@ -57,6 +57,8 @@ class BatchDeleteServiceTest {
         verify(audit).audit(eq("ledger"), eq("batch.delete"), eq("import_batch"), eq("55"),
                 argThat(before -> before instanceof Map<?, ?> map && BATCH_NO.equals(map.get("batchNo"))),
                 eq(result), eq("SUCCESS"), isNull());
+        verify(audit, never()).auditFailure(anyString(), anyString(), anyString(), anyString(),
+                any(), any(), anyString());
     }
 
     @Test
@@ -78,50 +80,90 @@ class BatchDeleteServiceTest {
     }
 
     @Test
-    void rejectsMismatchedBatchNumberBeforeAnyWriteOrSuccessAudit() {
+    void rejectsMismatchedBatchNumberBeforeAnyWriteAndRecordsFailure() {
         arrangeBatch("validated");
+        Map<String, Object> body = confirmation("IMP-OTHER-999", true);
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> service.delete(BATCH_ID, confirmation("IMP-OTHER-999", true)));
+                () -> service.delete(BATCH_ID, body));
 
         assertTrue(error.getMessage().contains("批次号不匹配"));
-        verifyNoInteractions(jdbc, audit);
+        verifyNoInteractions(jdbc);
+        verify(audit).auditFailure("ledger", "batch.delete", "import_batch", "55",
+                null, body, error.getMessage());
+        verify(audit, never()).audit(anyString(), anyString(), anyString(), anyString(),
+                any(), any(), anyString(), any());
     }
 
     @Test
-    void requiresExplicitTrueConfirmationBeforeLockingOrWriting() {
+    void requiresExplicitTrueConfirmationBeforeLockingOrWritingAndRecordsFailures() {
+        Map<String, Object> missingBody = Map.of("batchNo", BATCH_NO);
+        Map<String, Object> falseBody = confirmation(BATCH_NO, false);
+
         IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
-                () -> service.delete(BATCH_ID, Map.of("batchNo", BATCH_NO)));
+                () -> service.delete(BATCH_ID, missingBody));
         IllegalArgumentException notTrue = assertThrows(IllegalArgumentException.class,
-                () -> service.delete(BATCH_ID, confirmation(BATCH_NO, false)));
+                () -> service.delete(BATCH_ID, falseBody));
 
         assertTrue(missing.getMessage().contains("confirm"));
         assertTrue(notTrue.getMessage().contains("confirm"));
-        verifyNoInteractions(batchRepo, jdbc, audit);
-    }
-
-    @Test
-    void missingBatchDoesNoCleanupOrSuccessAudit() {
-        when(batchRepo.findByIdForUpdate(BATCH_ID)).thenReturn(Optional.empty());
-
-        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> service.delete(BATCH_ID, confirmation(BATCH_NO, true)));
-
-        assertTrue(error.getMessage().contains("批次不存在"));
-        verifyNoInteractions(jdbc, audit);
-    }
-
-    @Test
-    void persistenceExceptionDoesNotCallSuccessAudit() {
-        arrangeBatch("validated");
-        when(jdbc.update(anyString(), any(Object[].class)))
-                .thenThrow(new DataAccessResourceFailureException("mock delete failure"));
-
-        assertThrows(DataAccessResourceFailureException.class,
-                () -> service.delete(BATCH_ID, confirmation(BATCH_NO, true)));
-
+        verifyNoInteractions(batchRepo, jdbc);
+        verify(audit).auditFailure("ledger", "batch.delete", "import_batch", "55",
+                null, missingBody, missing.getMessage());
+        verify(audit).auditFailure("ledger", "batch.delete", "import_batch", "55",
+                null, falseBody, notTrue.getMessage());
         verify(audit, never()).audit(anyString(), anyString(), anyString(), anyString(),
                 any(), any(), anyString(), any());
+    }
+
+    @Test
+    void missingBatchDoesNoCleanupAndRecordsFailure() {
+        when(batchRepo.findByIdForUpdate(BATCH_ID)).thenReturn(Optional.empty());
+        Map<String, Object> body = confirmation(BATCH_NO, true);
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.delete(BATCH_ID, body));
+
+        assertTrue(error.getMessage().contains("批次不存在"));
+        verifyNoInteractions(jdbc);
+        verify(audit).auditFailure("ledger", "batch.delete", "import_batch", "55",
+                null, body, error.getMessage());
+        verify(audit, never()).audit(anyString(), anyString(), anyString(), anyString(),
+                any(), any(), anyString(), any());
+    }
+
+    @Test
+    void persistenceExceptionRecordsFailureAndRethrowsOriginalException() {
+        arrangeBatch("validated");
+        DataAccessResourceFailureException failure = new DataAccessResourceFailureException("mock delete failure");
+        when(jdbc.update(anyString(), any(Object[].class))).thenThrow(failure);
+        Map<String, Object> body = confirmation(BATCH_NO, true);
+
+        DataAccessResourceFailureException thrown = assertThrows(DataAccessResourceFailureException.class,
+                () -> service.delete(BATCH_ID, body));
+
+        assertSame(failure, thrown);
+        verify(audit).auditFailure("ledger", "batch.delete", "import_batch", "55",
+                null, body, "mock delete failure");
+        verify(audit, never()).audit(anyString(), anyString(), anyString(), anyString(),
+                any(), any(), anyString(), any());
+    }
+
+    @Test
+    void failureAuditExceptionDoesNotReplaceTheOriginalDeleteException() {
+        arrangeBatch("validated");
+        DataAccessResourceFailureException failure = new DataAccessResourceFailureException("mock delete failure");
+        IllegalStateException auditFailure = new IllegalStateException("mock audit failure");
+        when(jdbc.update(anyString(), any(Object[].class))).thenThrow(failure);
+        doThrow(auditFailure).when(audit).auditFailure(anyString(), anyString(), anyString(), anyString(),
+                any(), any(), anyString());
+
+        DataAccessResourceFailureException thrown = assertThrows(DataAccessResourceFailureException.class,
+                () -> service.delete(BATCH_ID, confirmation(BATCH_NO, true)));
+
+        assertSame(failure, thrown);
+        assertEquals(1, thrown.getSuppressed().length);
+        assertSame(auditFailure, thrown.getSuppressed()[0]);
     }
 
     @Test

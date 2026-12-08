@@ -59,6 +59,7 @@ export default function PoolPage({ batchId, onSelectBatch, onGo, onOpenUpload, r
   const [maintenanceOpen, setMaintenanceOpen] = useState(false);
   const reqSeq = useRef(0);                                // 请求序号：只认最后一次请求的结果
   const deleteBusyRef = useRef(false);                      // 同步防重，覆盖确认按钮连续点击
+  const deleteModalRef = useRef(false);                     // 弹窗级防重，在创建 Modal 前生效
   const externalBatchRef = useRef(null);                   // 已同步到模板的外部批次，避免用户手选模板后被拉回
 
   const changeTemplate = (value) => {
@@ -208,12 +209,17 @@ export default function PoolPage({ batchId, onSelectBatch, onGo, onOpenUpload, r
       message.error('删除失败：' + (e.response?.data?.message || e.message));
     } finally {
       deleteBusyRef.current = false;
+      deleteModalRef.current = false;
       setDeletingId(null);
     }
   };
 
   const confirmDelete = (batch) => {
-    if (deleteBusyRef.current) return;
+    if (deleteModalRef.current || deleteBusyRef.current) {
+      message.warning('已有批次删除操作正在进行，请先完成当前操作');
+      return;
+    }
+    deleteModalRef.current = true;
     const st = STATUS_CN[batch.status] || { text: batch.status };
     let submitted = false;
     Modal.confirm({
@@ -234,6 +240,7 @@ export default function PoolPage({ batchId, onSelectBatch, onGo, onOpenUpload, r
       okText: '确认删除',
       cancelText: '取消',
       okButtonProps: { danger: true },
+      onCancel: () => { deleteModalRef.current = false; },
       onOk: () => {
         if (submitted) return;
         submitted = true;
@@ -380,7 +387,7 @@ export default function PoolPage({ batchId, onSelectBatch, onGo, onOpenUpload, r
             title={`删除批次 ${b.batchNo}`}
             icon={<DeleteOutlined />}
             loading={deletingId === b.id}
-            disabled={deletingId !== null}
+            disabled={deletingId === b.id}
             style={{ width: 18, minWidth: 18, height: 18, padding: 0, marginTop: -4, marginRight: -4 }}
             onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
             onClick={(e) => { e.stopPropagation(); e.preventDefault(); confirmDelete(b); }}

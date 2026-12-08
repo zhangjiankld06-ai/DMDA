@@ -8,6 +8,7 @@ await withPage(async (page) => {
   const otherWrites = [];
   const metaRequests = { batches: 0, overview: 0 };
   let rejectImportedDelete = true;
+  let delayNextDelete = false;
   const fixtures = [
     { id: 101, batchNo: 'IMP-MOCK-101', templateCode: 'T-MOCK', totalRows: 11, problemCount: 1, status: 'validated', fileName: 'current.xlsx' },
     { id: 102, batchNo: 'IMP-MOCK-102', templateCode: 'T-MOCK', totalRows: 22, problemCount: 0, status: 'validated', fileName: 'unselected.xlsx' },
@@ -34,6 +35,10 @@ await withPage(async (page) => {
         rejectImportedDelete = false;
         await fulfill({ message: 'Mock 400：批次号不匹配' }, 400);
         return true;
+      }
+      if (delayNextDelete) {
+        delayNextDelete = false;
+        await new Promise((resolve) => setTimeout(resolve, 800));
       }
       deleted.add(id);
       await fulfill({
@@ -109,8 +114,16 @@ await withPage(async (page) => {
     return !!all?.querySelector('.pool-batch-delete');
   })()`), false, '全部批次不得显示删除图标');
 
-  await page.evaluate(`${deleteButton('IMP-MOCK-102')}.click()`);
+  await page.evaluate(`(() => {
+    const first = ${deleteButton('IMP-MOCK-102')};
+    const other = ${deleteButton('IMP-MOCK-103')};
+    first.click();
+    first.click();
+    other.click();
+  })()`);
   await until(`document.body.innerText.includes('确认删除批次？')`, '未打开删除确认框');
+  assert.equal(await page.evaluate(`document.querySelectorAll('.ant-modal-confirm').length`), 1,
+    '入口连击相同或不同批次只能打开一个确认框');
   const cancelDialog = await page.evaluate(`document.querySelector('.ant-modal-confirm')?.innerText || ''`);
   assert.match(cancelDialog, /IMP-MOCK-102/);
   assert.match(cancelDialog, /unselected\.xlsx/);
@@ -126,7 +139,16 @@ await withPage(async (page) => {
   const overviewBeforeSuccess = metaRequests.overview;
   await page.evaluate(`${deleteButton('IMP-MOCK-102')}.click()`);
   await until(`document.body.innerText.includes('确认删除批次？')`, '未选中批次确认框未打开');
+  delayNextDelete = true;
   await page.evaluate(confirmDelete);
+  await until(`document.querySelectorAll('.ant-modal-confirm').length === 1`, '延迟 DELETE 期间确认框数量异常');
+  await page.wait(150);
+  assert.equal(deleteRequests.length, 1, '延迟 DELETE 应已发出且不能重复');
+  await page.evaluate(`${deleteButton('IMP-MOCK-103')}.click()`);
+  await until(`document.querySelector('.ant-message')?.textContent.includes('已有批次删除操作正在进行')`, '删除期间点击另一批次缺少可见阻止提示');
+  assert.equal(await page.evaluate(`document.querySelectorAll('.ant-modal-confirm').length`), 1,
+    'A 删除期间点击 B 不得产生第二个确认框');
+  assert.equal(deleteRequests.length, 1, 'A 删除期间点击 B 不得产生第二个 DELETE 请求');
   await until(`document.querySelector('.ant-message')?.textContent.includes('批次 IMP-MOCK-102 已删除')`, '删除成功提示不可见');
   assert.equal(deleteRequests.length, 1, '重复点击确认只能发送一次 DELETE');
   assert.deepEqual(deleteRequests[0], { id: 102, payload: { batchNo: 'IMP-MOCK-102', confirm: true } });
@@ -176,5 +198,5 @@ await withPage(async (page) => {
   })()`), false, '删除后全部批次仍不得有删除图标');
   assert.deepEqual(otherWrites, [], `不得发送其他写请求：${JSON.stringify(otherWrites)}`);
   assert.deepEqual(page.errors.filter(Boolean), [], '浏览器不应有未捕获异常');
-  console.log('Pool batch delete UI passed: 3 intercepted DELETE requests (2 success + 1 HTTP 400), no other writes; cancel, selection, imported warning and all-batches behavior verified.');
+  console.log('Pool batch delete UI passed: 3 intercepted DELETE requests (2 success + 1 HTTP 400), no other writes; rapid entry clicks create one modal, delayed DELETE blocks another modal/request, cancellation/failure/success release the guard, selection and imported warning verified.');
 }, { port: 9239 });

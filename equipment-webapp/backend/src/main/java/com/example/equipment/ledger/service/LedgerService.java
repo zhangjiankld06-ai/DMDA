@@ -423,7 +423,8 @@ public class LedgerService {
 
     @Transactional
     public Map<String, Object> validate(Long batchId) throws Exception {
-        ImportBatch batch = batch(batchId);
+        ImportBatch batch = batchRepo.findByIdForUpdate(batchId)
+                .orElseThrow(() -> new IllegalArgumentException("批次不存在：" + batchId));
         List<StagingRow> srows = rowRepo.findByBatchIdOrderByRowNo(batchId);
         List<Map<String, String>> rows = new ArrayList<>();
         for (StagingRow sr : srows) {

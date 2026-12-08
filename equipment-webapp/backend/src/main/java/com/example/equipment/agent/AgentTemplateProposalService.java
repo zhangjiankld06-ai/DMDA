@@ -2,6 +2,7 @@ package com.example.equipment.agent;
 
 import com.example.equipment.ledger.entity.AgentSession;
 import com.example.equipment.ledger.repository.AgentSessionRepository;
+import com.example.equipment.ledger.repository.ImportBatchRepository;
 import com.example.equipment.ledger.service.TemplateMaintenanceService;
 import com.example.equipment.platform.access.PlatformAccessService;
 import com.example.equipment.platform.identity.PlatformUser;
@@ -21,6 +22,7 @@ import java.util.*;
 public class AgentTemplateProposalService {
 
     private final AgentSessionRepository sessionRepo;
+    private final ImportBatchRepository batchRepo;
     private final TemplateMaintenanceService templateMaintenanceService;
     private final PlatformAccessService accessService;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -45,9 +47,13 @@ public class AgentTemplateProposalService {
         sessionRepo.save(session);
     }
 
-    /** 批次上下文也走同一会话锁，避免旧实体覆盖模板方案字段。 */
+    /** 批次上下文按批次→会话顺序加锁，与批次删除保持一致。 */
     @Transactional
     public void updateBatchContext(String sessionId, Long batchId) {
+        if (batchId != null) {
+            batchRepo.findByIdForUpdate(batchId)
+                    .orElseThrow(() -> new IllegalArgumentException("批次不存在：" + batchId));
+        }
         AgentSession session = getOrCreateSession(sessionId);
         session.setCurrentBatchId(batchId);
         session.setUpdatedAt(LocalDateTime.now());

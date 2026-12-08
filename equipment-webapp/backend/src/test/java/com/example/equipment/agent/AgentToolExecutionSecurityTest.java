@@ -1,10 +1,12 @@
 package com.example.equipment.agent;
 
 import com.example.equipment.ledger.entity.AgentSession;
+import com.example.equipment.ledger.entity.ImportBatch;
 import com.example.equipment.analysis.service.AnomalyAnalysisService;
 import com.example.equipment.knowledge.service.KnowledgeSearchService;
 import com.example.equipment.ledger.repository.AgentMessageRepository;
 import com.example.equipment.ledger.repository.AgentSessionRepository;
+import com.example.equipment.ledger.repository.ImportBatchRepository;
 import com.example.equipment.ledger.service.LedgerService;
 import com.example.equipment.ledger.service.TemplateMaintenanceService;
 import com.example.equipment.packageimport.service.PackageService;
@@ -52,6 +54,7 @@ class AgentToolExecutionSecurityTest {
     private final PackageService packageService = mock(PackageService.class);
     private final TemplateMaintenanceService maintenance = mock(TemplateMaintenanceService.class);
     private final AgentSessionRepository sessionRepo = mock(AgentSessionRepository.class);
+    private final ImportBatchRepository batchRepo = mock(ImportBatchRepository.class);
     private final AgentPendingActionRepository pendingRepo = mock(AgentPendingActionRepository.class);
     private final PlatformAuditService auditService = mock(PlatformAuditService.class);
     private final Map<String, AgentSession> sessions = new ConcurrentHashMap<>();
@@ -441,8 +444,13 @@ class AgentToolExecutionSecurityTest {
                     .toList();
         });
         PlatformAccessService accessService = new PlatformAccessService(identityProvider);
+        when(batchRepo.findByIdForUpdate(anyLong())).thenAnswer(inv -> {
+            ImportBatch batch = new ImportBatch();
+            batch.setId(inv.getArgument(0));
+            return Optional.of(batch);
+        });
         AgentTemplateProposalService proposals = new AgentTemplateProposalService(
-                sessionRepo, maintenance, accessService);
+                sessionRepo, batchRepo, maintenance, accessService);
         AgentToolExecutionGuard guard = new AgentToolExecutionGuard(accessService);
         AgentPendingActionService pendingActions = new AgentPendingActionService(
                 pendingRepo, mapper, accessService, auditService);

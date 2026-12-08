@@ -66,6 +66,7 @@ class LedgerStandardizationFlowTest {
             return b;
         });
         when(batchRepo.findById(777L)).thenAnswer(inv -> Optional.of(batchRef.get()));
+        when(batchRepo.findByIdForUpdate(777L)).thenAnswer(inv -> Optional.of(batchRef.get()));
         when(rowRepo.saveAll(anyList())).thenAnswer(inv -> {
             List<StagingRow> saved = new ArrayList<>(inv.getArgument(0));
             if (rowsRef.get().isEmpty()) saved.forEach(r -> initialStatuses.add(r.getCheckStatus()));
@@ -139,6 +140,7 @@ class LedgerStandardizationFlowTest {
             return b;
         });
         when(batchRepo.findById(778L)).thenAnswer(inv -> Optional.of(batchRef.get()));
+        when(batchRepo.findByIdForUpdate(778L)).thenAnswer(inv -> Optional.of(batchRef.get()));
         when(rowRepo.saveAll(anyList())).thenAnswer(inv -> {
             rowsRef.set(new ArrayList<>(inv.getArgument(0)));
             return inv.getArgument(0);
@@ -383,6 +385,41 @@ class LedgerStandardizationFlowTest {
         verify(batchRepo, never()).save(imported);
         assertEquals("imported", first.getStatus());
         assertEquals("imported", second.getStatus());
+    }
+
+    @Test
+    void validateLocksBatchBeforeReadingRows() throws Exception {
+        ImportBatch batch = new ImportBatch();
+        batch.setId(88L);
+        batch.setBatchNo("IMP-LOCK-88");
+        batch.setTemplateCode("T-TEST");
+        batch.setHeadersJson("[]");
+        batch.setStatus("parsed");
+        when(batchRepo.findByIdForUpdate(88L)).thenReturn(Optional.of(batch));
+        when(rowRepo.findByBatchIdOrderByRowNo(88L)).thenReturn(List.of());
+        when(rulePackService.pack("T-TEST")).thenReturn(new RulePackService.Pack());
+
+        Map<String, Object> result = service().validate(88L);
+
+        org.mockito.InOrder order = inOrder(batchRepo, rowRepo);
+        order.verify(batchRepo).findByIdForUpdate(88L);
+        order.verify(rowRepo).findByBatchIdOrderByRowNo(88L);
+        assertEquals(0, result.get("totalRows"));
+        assertEquals("validated", batch.getStatus());
+    }
+
+    @Test
+    void validateRejectsMissingBatchAfterLockWithoutReadingOrWritingRows() {
+        when(batchRepo.findByIdForUpdate(404L)).thenReturn(Optional.empty());
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service().validate(404L));
+
+        assertTrue(error.getMessage().contains("批次不存在"));
+        verify(rowRepo, never()).findByBatchIdOrderByRowNo(anyLong());
+        verify(rowRepo, never()).saveAll(anyList());
+        verify(issueRepo, never()).deleteByBatchId(anyLong());
+        verify(batchRepo, never()).save(any());
     }
 
     @Test
