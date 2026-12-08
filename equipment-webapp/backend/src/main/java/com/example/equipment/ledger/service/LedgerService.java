@@ -1331,8 +1331,20 @@ public class LedgerService {
     /** 校验某模板下的全部数据（跨批次） */
     @Transactional
     public Map<String, Object> validateTemplate(String templateCode) {
-        List<ImportBatch> bs = batchRepo.findByTemplateCodeOrderByIdDesc(templateCode);
-        if (bs.isEmpty()) throw new IllegalArgumentException("模板「" + templateCode + "」下没有数据");
+        List<ImportBatch> listed = batchRepo.findByTemplateCodeOrderByIdDesc(templateCode);
+        if (listed.isEmpty()) throw new IllegalArgumentException("模板「" + templateCode + "」下没有数据");
+
+        // 与批次删除共用行锁：先按固定顺序锁定全部目标，再读取任何暂存行，避免删除后继续使用陈旧实体。
+        List<ImportBatch> bs = new ArrayList<>();
+        listed.stream().map(ImportBatch::getId).sorted().forEach(id -> {
+            ImportBatch locked = batchRepo.findByIdForUpdate(id)
+                    .orElseThrow(() -> new IllegalArgumentException("批次已删除，请刷新后重试：" + id));
+            if (!templateCode.equals(locked.getTemplateCode())) {
+                throw new IllegalArgumentException("批次已切换模板，请刷新后重试：" + id);
+            }
+            bs.add(locked);
+        });
+        bs.sort(Comparator.comparing(ImportBatch::getId).reversed());
 
         int totalRows = 0, totalIssues = 0, errorRows = 0;
         List<Map<String, Object>> perBatch = new ArrayList<>();

@@ -22,6 +22,7 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
@@ -439,6 +440,49 @@ class LedgerStandardizationFlowTest {
 
         verify(batchRepo).findByIdForUpdate(88L);
         assertEquals("imported", batch.getStatus());
+    }
+
+    @Test
+    void validateTemplateLocksEveryBatchBeforeReadingRows() {
+        ImportBatch first = validationBatch(1L);
+        ImportBatch second = validationBatch(2L);
+        when(batchRepo.findByTemplateCodeOrderByIdDesc("T-TEST")).thenReturn(List.of(second, first));
+        when(batchRepo.findByIdForUpdate(1L)).thenReturn(Optional.of(first));
+        when(batchRepo.findByIdForUpdate(2L)).thenReturn(Optional.of(second));
+        when(rowRepo.findByBatchIdOrderByRowNo(anyLong())).thenReturn(List.of());
+        when(rulePackService.pack("T-TEST")).thenReturn(pack());
+
+        service().validateTemplate("T-TEST");
+
+        InOrder order = inOrder(batchRepo, rowRepo);
+        order.verify(batchRepo).findByIdForUpdate(1L);
+        order.verify(batchRepo).findByIdForUpdate(2L);
+        order.verify(rowRepo).findByBatchIdOrderByRowNo(2L);
+    }
+
+    @Test
+    void validateTemplateStopsWhenCandidateDisappearsBeforeLock() {
+        ImportBatch missing = validationBatch(1L);
+        when(batchRepo.findByTemplateCodeOrderByIdDesc("T-TEST")).thenReturn(List.of(missing));
+        when(batchRepo.findByIdForUpdate(1L)).thenReturn(Optional.empty());
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service().validateTemplate("T-TEST"));
+
+        assertTrue(error.getMessage().contains("已删除"));
+        verify(rowRepo, never()).findByBatchIdOrderByRowNo(anyLong());
+        verify(issueRepo, never()).deleteByBatchId(anyLong());
+        verify(issueRepo, never()).saveAll(anyList());
+    }
+
+    private ImportBatch validationBatch(Long id) {
+        ImportBatch batch = new ImportBatch();
+        batch.setId(id);
+        batch.setBatchNo("IMP-TEST-" + id);
+        batch.setTemplateCode("T-TEST");
+        batch.setStatus("parsed");
+        batch.setTotalRows(0);
+        return batch;
     }
 
     private LedgerService service() {
