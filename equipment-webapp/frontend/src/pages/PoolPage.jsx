@@ -3,12 +3,12 @@ import {
   Card, Table, Tag, Space, Switch, Empty, Button, Descriptions, Select, Tooltip, Badge, Input,
   Popconfirm, Modal, Upload, message,
 } from 'antd';
-import { CloudUploadOutlined, DownloadOutlined, SettingOutlined, UploadOutlined } from '@ant-design/icons';
+import { CloudUploadOutlined, DeleteOutlined, DownloadOutlined, SettingOutlined, UploadOutlined } from '@ant-design/icons';
 import TemplateMaintenanceDrawer from '../components/TemplateMaintenanceDrawer';
 import {
   fetchTemplateRows, fetchRows, fetchTemplates, fetchTemplateDataOverview, fetchBatches,
   fetchIssues, updateRowField, validateBatch, validateTemplateAll, promoteBatch,
-  standardizedDownloadUrl, importStandardized,
+  standardizedDownloadUrl, importStandardized, deleteImportBatch,
 } from '../api';
 import { matchFuzzy } from '../fuzzy';
 
@@ -55,8 +55,10 @@ export default function PoolPage({ batchId, onSelectBatch, onGo, onOpenUpload, r
   const [issuesReady, setIssuesReady] = useState(false);  // 当前页涉及批次的问题明细是否都已取回
   const [tick, setTick] = useState(0);                     // 本页内部触发的重新加载（改完/校验完/入库完）
   const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [maintenanceOpen, setMaintenanceOpen] = useState(false);
   const reqSeq = useRef(0);                                // 请求序号：只认最后一次请求的结果
+  const deleteBusyRef = useRef(false);                      // 同步防重，覆盖确认按钮连续点击
   const externalBatchRef = useRef(null);                   // 已同步到模板的外部批次，避免用户手选模板后被拉回
 
   const changeTemplate = (value) => {
@@ -193,6 +195,53 @@ export default function PoolPage({ batchId, onSelectBatch, onGo, onOpenUpload, r
     if (onSelectBatch) onSelectBatch(id === ALL ? null : id);
   };
 
+  const doDelete = async (batch) => {
+    if (deleteBusyRef.current) return;
+    deleteBusyRef.current = true;
+    setDeletingId(batch.id);
+    try {
+      const r = await deleteImportBatch(batch.id, batch.batchNo);
+      if (sel === batch.id) changeBatch(ALL);
+      setTick((t) => t + 1);
+      message.success(`批次 ${batch.batchNo} 已删除，清理暂存 ${r.data?.deletedStagingRows ?? 0} 行`);
+    } catch (e) {
+      message.error('删除失败：' + (e.response?.data?.message || e.message));
+    } finally {
+      deleteBusyRef.current = false;
+      setDeletingId(null);
+    }
+  };
+
+  const confirmDelete = (batch) => {
+    if (deleteBusyRef.current) return;
+    const st = STATUS_CN[batch.status] || { text: batch.status };
+    let submitted = false;
+    Modal.confirm({
+      title: '确认删除批次？',
+      content: (
+        <div style={{ lineHeight: 1.9 }}>
+          <div>批次号：<b>{batch.batchNo}</b></div>
+          <div>文件名：<b>{batch.fileName || '—'}</b></div>
+          <div>行数：<b>{batch.totalRows ?? 0} 行</b></div>
+          <div>状态：<b>{st.text}</b></div>
+          {batch.status === 'imported' && (
+            <div style={{ color: '#ff4d4f', marginTop: 8 }}>
+              删除不回滚正式设备/专表数据，但删除暂存、问题和批次留痕。
+            </div>
+          )}
+        </div>
+      ),
+      okText: '确认删除',
+      cancelText: '取消',
+      okButtonProps: { danger: true },
+      onOk: () => {
+        if (submitted) return;
+        submitted = true;
+        return doDelete(batch);
+      },
+    });
+  };
+
   // ==================== 直接修改 ====================
   const onCellSaved = async (rowId, fieldName, value) => {
     try {
@@ -322,6 +371,20 @@ export default function PoolPage({ batchId, onSelectBatch, onGo, onOpenUpload, r
           <span className="pool-chip-meta">· {b.totalRows ?? 0} 行</span>
           {(b.problemCount || 0) > 0 && <Badge dot color="red"><span className="pool-chip-meta">· 有问题</span></Badge>}
           {b.status === 'imported' && <Tag color="green" style={{ marginInlineEnd: 0, lineHeight: '18px' }}>已入库</Tag>}
+          <Button
+            type="text"
+            danger
+            size="small"
+            className="pool-batch-delete"
+            aria-label={`删除批次 ${b.batchNo}`}
+            title={`删除批次 ${b.batchNo}`}
+            icon={<DeleteOutlined />}
+            loading={deletingId === b.id}
+            disabled={deletingId !== null}
+            style={{ width: 18, minWidth: 18, height: 18, padding: 0, marginTop: -4, marginRight: -4 }}
+            onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+            onClick={(e) => { e.stopPropagation(); e.preventDefault(); confirmDelete(b); }}
+          />
         </Tag.CheckableTag>
       </Tooltip>
     );

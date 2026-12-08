@@ -191,6 +191,9 @@ export function fetchBatches() {
 export function fetchBatch(id) {
   return api.get(`/ledger/batches/${id}`);
 }
+export function deleteImportBatch(id, batchNo) {
+  return api.delete(`/ledger/batches/${id}`, { data: { batchNo, confirm: true } });
+}
 export function fetchRows(id, params) {
   return api.get(`/ledger/batches/${id}/rows`, { params });
 }

@@ -4,6 +4,7 @@ import com.example.equipment.ledger.entity.ImportBatch;
 import com.example.equipment.ledger.entity.ImportLog;
 import com.example.equipment.ledger.entity.LedgerRule;
 import com.example.equipment.ledger.entity.LedgerTemplate;
+import com.example.equipment.ledger.service.BatchDeleteService;
 import com.example.equipment.ledger.service.LedgerService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.FileSystemResource;
@@ -27,6 +28,7 @@ import java.util.Map;
 public class LedgerController {
 
     private final LedgerService ledgerService;
+    private final BatchDeleteService batchDeleteService;
     private final com.example.equipment.ledger.service.StandardizedExportService standardizedExportService;
     private final com.example.equipment.ledger.service.StandardizedImportService standardizedImportService;
     private final com.example.equipment.common.service.ResetService resetService;
@@ -63,6 +65,13 @@ public class LedgerController {
     @GetMapping("/batches/{id}")
     public ImportBatch batch(@PathVariable Long id) {
         return ledgerService.batch(id);
+    }
+
+    /** 确认后删除批次临时链路；已入库的正式数据不会回滚。 */
+    @DeleteMapping("/batches/{id}")
+    public Map<String, Object> deleteBatch(@PathVariable Long id,
+                                           @RequestBody(required = false) Map<String, Object> body) {
+        return batchDeleteService.delete(id, body);
     }
 
     @GetMapping("/batches/{id}/rows")
