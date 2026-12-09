@@ -33,8 +33,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
- * 智能识别：资料（图片/PDF）→ 大模型视觉识别 → 字段 → 匹配 49 套模板
- * 匹配不到时，由大模型给出"建议模板 + 规则"，用户确认后一键建模板
+ * 智能识别：图片/PDF 使用视觉识别；Word 抽取正文和表格后使用默认文本模型。
+ * 识别字段后匹配模板，匹配不到时由大模型给出"建议模板 + 规则"，用户确认后一键建模板。
  */
 @Slf4j
 @Service
@@ -77,8 +77,15 @@ public class RecognitionService {
 
         String rawText = "";
         String engine;
+        String model;
 
-        if (ext.equals("pdf")) {
+        if (ext.equals("doc") || ext.equals("docx")) {
+            rawText = WordTextExtractor.extract(Paths.get(att.getStoredPath()), att.getFileName());
+            engine = "text";
+            model = llm.model();
+            content.add(Map.of("type", "text", "text", "资料文字内容（Word 正文及表格）：\n" + rawText));
+        } else if (ext.equals("pdf")) {
+            model = llm.visionModel();
             Map<String, Object> ex = runExtract(att.getStoredPath());
             rawText = String.valueOf(ex.getOrDefault("text", ""));
             @SuppressWarnings("unchecked")
@@ -98,6 +105,7 @@ public class RecognitionService {
             }
         } else {
             engine = "vision";
+            model = llm.visionModel();
             Map<String, Object> part = imagePart(att.getStoredPath());
             if (part == null) throw new IllegalStateException("图片读取失败：" + att.getFileName());
             content.add(Map.of("type", "text", "text", "请识别这张图片中的设备信息："));
@@ -108,7 +116,7 @@ public class RecognitionService {
         userMsg.put("role", "user");
         userMsg.put("content", content);
 
-        Map<String, Object> resp = llm.chat(List.of(userMsg), null, llm.visionModel(), true);
+        Map<String, Object> resp = llm.chat(List.of(userMsg), null, model, true);
         String answer = firstContent(resp);
         Map<String, Object> parsed = parseJson(answer);
 
@@ -134,7 +142,7 @@ public class RecognitionService {
             matched = false;
             if (parsed.get("proposedTemplate") == null) {
                 Map<String, Object> proposal = proposeTemplate(String.valueOf(parsed.get("fields")),
-                        rawText, String.valueOf(parsed.get("reason")));
+                        rawText, String.valueOf(parsed.get("reason")), model);
                 if (proposal != null) parsed.put("proposedTemplate", proposal);
             }
             String note = "最高匹配模板 " + parsed.get("templateCode") + " 置信度仅 "
@@ -445,7 +453,7 @@ public class RecognitionService {
     }
 
     /** 让模型为"匹配不上"的资料设计一套模板与规则 */
-    private Map<String, Object> proposeTemplate(String fieldsJson, String rawText, String reason) {
+    private Map<String, Object> proposeTemplate(String fieldsJson, String rawText, String reason, String model) {
         try {
             String prompt = "你是设备完整性台账设计专家。下面是一份资料中识别出的字段和原文，"
                     + "现有 49 套模板都无法匹配，请为它设计一套新的台账模板（字段 + 校验规则）。\n\n"
@@ -461,7 +469,7 @@ public class RecognitionService {
             Map<String, Object> msg = new LinkedHashMap<>();
             msg.put("role", "user");
             msg.put("content", prompt);
-            Map<String, Object> resp = llm.chat(List.of(msg), null, llm.visionModel(), true);
+            Map<String, Object> resp = llm.chat(List.of(msg), null, model, true);
             return parseJson(firstContent(resp));
         } catch (Exception e) {
             log.warn("生成模板建议失败", e);

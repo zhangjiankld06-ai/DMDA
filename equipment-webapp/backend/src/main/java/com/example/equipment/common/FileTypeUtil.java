@@ -7,7 +7,7 @@ import java.nio.file.Path;
 
 /**
  * 文件类型识别（按文件头 magic number，不只看扩展名）
- * excel / pdf / image / other
+ * excel / pdf / image / word / other
  */
 public final class FileTypeUtil {
 
@@ -34,12 +34,15 @@ public final class FileTypeUtil {
         // ZIP 容器（xlsx/docx/pptx）
         if (head[0] == 'P' && head[1] == 'K') {
             if (ext.equals("xlsx") || ext.equals("xlsm")) return "excel";
+            if (ext.equals("docx")) return "word";
             return "other";
         }
         // OLE2（老 xls/doc）
         if ((head[0] & 0xFF) == 0xD0 && (head[1] & 0xFF) == 0xCF
                 && (head[2] & 0xFF) == 0x11 && (head[3] & 0xFF) == 0xE0) {
-            return ext.equals("xls") ? "excel" : "other";
+            if (ext.equals("xls")) return "excel";
+            if (ext.equals("doc")) return "word";
+            return "other";
         }
         // 图片
         if ((head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xD8) return "image";

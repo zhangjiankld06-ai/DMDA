@@ -12,6 +12,7 @@ import {
 const KIND_CN = {
   pdf: { text: 'PDF', color: 'volcano' },
   image: { text: '图片', color: 'purple' },
+  word: { text: 'Word', color: 'blue' },
 };
 
 const TYPE_CN = {
@@ -19,7 +20,7 @@ const TYPE_CN = {
   date: '日期', dictionary: '字典值',
 };
 
-/** 智能识别：图片/PDF → 大模型视觉识别 → 字段 → 匹配模板（或给出模板建议） */
+/** 智能识别：图片/PDF 使用视觉模型；Word 正文/表格使用文本模型，再匹配模板。 */
 export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) {
   const [attachments, setAttachments] = useState([]);
   const [recognitions, setRecognitions] = useState([]);
@@ -29,7 +30,8 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
   const [busy, setBusy] = useState(false);
 
   const loadAttachments = () => fetchAttachments().then((r) => {
-    setAttachments((r.data || []).filter((a) => a.kind === 'pdf' || a.kind === 'image'));
+    setAttachments((r.data || []).filter((a) => a.kind === 'pdf' || a.kind === 'image' || a.kind === 'word'
+      || ['doc', 'docx'].includes((a.ext || '').toLowerCase())));
   }).catch(() => {});
   const loadRecognitions = () => fetchRecognitions().then((r) => setRecognitions(r.data || [])).catch(() => {});
 
@@ -106,8 +108,8 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
-        message="智能识别：图片 / PDF → 字段 → 自动匹配 49 套模板"
-        description="由 DeepSeek 视觉模型直接读图（无需本地 OCR）。匹配到模板（置信度 ≥75%）→ 确认后生成批次入数据池；匹配不上 → 由模型给出建议模板与规则，你确认后可一键建模板。"
+        message="智能识别：图片 / PDF / Word → 字段 → 自动匹配模板"
+        description="图片/PDF 由视觉模型读图；Word 先抽取正文和表格，再由默认文本模型识别。匹配到模板（置信度 ≥75%）→ 确认后生成批次入数据池；匹配不上 → 由模型给出建议模板与规则，你确认后可一键建模板。"
       />
 
       <Card title={`待识别资料（${attachments.length}）`} style={{ marginBottom: 16 }}>
@@ -145,7 +147,7 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
               },
             ]}
           />
-        ) : <Empty description="还没有上传图片/PDF，请到「数据池」右上角「资料上传」上传" />}
+        ) : <Empty description="还没有上传图片/PDF/Word，请到「数据池」右上角「资料上传」上传" />}
       </Card>
 
       {result && (

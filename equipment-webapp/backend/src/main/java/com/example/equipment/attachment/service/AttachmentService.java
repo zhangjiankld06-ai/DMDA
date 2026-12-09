@@ -20,7 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 附件库：PDF / 图片 / Word 等文件归档（v1 只存不抽取） */
+/** 附件库：PDF / 图片 / Word 等文件归档，识别链路另行抽取内容。 */
 @Service
 @RequiredArgsConstructor
 public class AttachmentService {
@@ -73,6 +73,7 @@ public class AttachmentService {
         return switch (kind) {
             case "pdf" -> "PDF 已归档（v1 不抽取内容）";
             case "image" -> "图片已归档（v1 不识别内容）";
+            case "word" -> "Word 已归档，可抽取正文和表格进行识别";
             default -> "文件已归档";
         };
     }
@@ -86,6 +87,7 @@ public class AttachmentService {
         m.put("total", repo.count());
         m.put("pdf", repo.countByKind("pdf"));
         m.put("image", repo.countByKind("image"));
+        m.put("word", repo.countByKind("word"));
         m.put("other", repo.countByKind("other"));
         return m;
     }

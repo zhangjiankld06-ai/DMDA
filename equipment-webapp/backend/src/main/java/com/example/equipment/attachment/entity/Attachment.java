@@ -24,7 +24,7 @@ public class Attachment {
 
     private String sha256;
 
-    /** pdf / image / other */
+    /** pdf / image / word / other */
     private String kind;
 
     @Column(name = "stored_path")

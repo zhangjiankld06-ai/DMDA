@@ -175,7 +175,7 @@ export default function ExtractPage({ batchId, onSelectBatch, onGo }) {
         { key: 'parse', label: '台账解析', children: parseContent },
         {
           key: 'ai',
-          label: '智能识别（图片/PDF）',
+          label: '智能识别（图片/PDF/Word）',
           children: <RecognitionPanel onBatchCreated={onSelectBatch} />,
         },
       ]}

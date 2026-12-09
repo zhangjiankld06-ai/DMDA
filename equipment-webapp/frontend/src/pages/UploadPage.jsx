@@ -22,6 +22,7 @@ const KIND_CN = {
   excel: { text: 'Excel', color: 'green' },
   pdf: { text: 'PDF', color: 'volcano' },
   image: { text: '图片', color: 'purple' },
+  word: { text: 'Word', color: 'blue' },
   other: { text: '其他', color: 'default' },
 };
 
@@ -232,8 +233,9 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
       const kind = res.data?.kind;
       const attId = res.data?.id;
 
-      // 图片 / PDF：不止归档，继续走「大模型识别字段 → 匹配模板 → 生成批次 → 校验」
-      if (attId && (kind === 'image' || kind === 'pdf')) {
+      // 图片 / PDF / Word：归档后继续走「识别字段 → 匹配模板 → 生成批次 → 校验」
+      // 旧 Word 附件可能仍是 kind=other，因此同时按扩展名兼容。
+      if (attId && (kind === 'image' || kind === 'pdf' || kind === 'word' || /\.(doc|docx)$/i.test(file.name))) {
         setPhase('recognizing');
         const rec = await recognizeAttachment(attId);
         const d = rec.data || {};
@@ -281,7 +283,7 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
         return;
       }
 
-      // Word / txt / csv 等：仅归档
+      // txt / csv 等其他附件：仅归档
       if (res.data.duplicated) {
         message.warning(`${file.name}：${res.data.message}`);
       } else {
@@ -390,8 +392,9 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
               <div>
                 <b>Excel</b>（.xlsx/.xls）→ 解析表头、匹配模板、自动标准化并留痕、写入数据池；不超过 2000 行会自动校验，之后可线上修改或导出 Excel 线下修改；
                 <b>图片 / PDF</b>（铭牌、台账照片、扫描件）→ 大模型读图识别字段 → 自动匹配模板 → 生成批次并校验，之后去「补齐与确认」修正入库；
+                <b>Word</b>（.doc/.docx）→ 正文/表格抽取 → 模板识别 → 台账草稿，沿用现有确认入池与校验链；
                 <b>压缩包</b>（.zip）→ 先清点（已知模板 Excel 待确认入池 / 未知模板待指定 / 附件归档），确认后一键处理；
-                <b>其他文件</b>（Word/txt/csv）→ 归档到附件库，可下载查看
+                <b>其他文件</b>（txt/csv）→ 归档到附件库，可下载查看
               </div>
             }
           />
@@ -438,7 +441,7 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
               parsing: '解析表头、匹配模板中…（匹配不上会推断草案，稍慢）',
               inspecting: '解压清点中…（可能较慢）',
               archiving: '归档中…',
-              recognizing: '大模型识别字段中…（读图约 10~30 秒）',
+              recognizing: '资料识别中…（图片/PDF 读图，Word 抽取正文及表格）',
               importing: '匹配模板、写入数据池并校验中…',
             };
             const cur = Math.min(progress.done + 1, progress.total);
