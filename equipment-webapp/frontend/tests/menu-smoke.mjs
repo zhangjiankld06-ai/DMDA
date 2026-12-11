@@ -157,7 +157,7 @@ await withPage(async (page) => {
   // 1. 六个一级模块符合平台结构，原有 14 个页面作为子页面完整保留。
   assert.deepEqual(await topLevelLabels(), MODULE_LABELS, '侧栏应显示六个平台一级模块');
   assert.equal(await evaluate(`document.querySelector('.logo-title').textContent`), '设备智能中枢');
-  assert.equal(await evaluate(`document.querySelector('.logo-sub').textContent`), '设备完整性 · 大庆炼化');
+  assert.equal(await evaluate(`document.querySelector('.logo-sub').textContent`), '设备完整性');
   const keys = await menuKeys();
   assert.deepEqual(keys, MENU_KEYS, '两个子模块默认展开，14 个页面入口应全部可达');
   assert.ok(!keys.includes('upload'), '侧栏不应再有"资料上传"');

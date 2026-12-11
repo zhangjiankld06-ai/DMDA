@@ -180,7 +180,7 @@ export default function App() {
           <span className="logo-icon">⚡</span>
           <div>
             <div className="logo-title">设备智能中枢</div>
-            <div className="logo-sub">设备完整性 · 大庆炼化</div>
+            <div className="logo-sub">设备完整性</div>
           </div>
         </div>
         <Menu
