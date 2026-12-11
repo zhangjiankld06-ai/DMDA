@@ -9,6 +9,7 @@ import com.example.equipment.ledger.repository.AgentSessionRepository;
 import com.example.equipment.ledger.repository.ImportBatchRepository;
 import com.example.equipment.ledger.service.LedgerService;
 import com.example.equipment.ledger.service.TemplateMaintenanceService;
+import com.example.equipment.integration.workorder.dto.WorkOrderResult;
 import com.example.equipment.packageimport.service.PackageService;
 import com.example.equipment.platform.access.PlatformAccessService;
 import com.example.equipment.platform.audit.PlatformAuditService;
@@ -16,6 +17,8 @@ import com.example.equipment.platform.identity.ConfiguredIdentityProvider;
 import com.example.equipment.platform.identity.PlatformIdentityProvider;
 import com.example.equipment.platform.identity.PlatformUser;
 import com.example.equipment.repository.EquipmentRepository;
+import com.example.equipment.workorder.model.StandardWorkOrderStatus;
+import com.example.equipment.workorder.service.WorkOrderService;
 import com.example.equipment.service.EquipmentService;
 import com.example.equipment.service.StatsService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -57,6 +61,7 @@ class AgentToolExecutionSecurityTest {
     private final ImportBatchRepository batchRepo = mock(ImportBatchRepository.class);
     private final AgentPendingActionRepository pendingRepo = mock(AgentPendingActionRepository.class);
     private final PlatformAuditService auditService = mock(PlatformAuditService.class);
+    private final WorkOrderService workOrderService = mock(WorkOrderService.class);
     private final Map<String, AgentSession> sessions = new ConcurrentHashMap<>();
     private final Map<String, AgentPendingAction> actions = new ConcurrentHashMap<>();
 
@@ -397,6 +402,184 @@ class AgentToolExecutionSecurityTest {
         assertTrue(actions.isEmpty());
     }
 
+    @Test
+    void workOrderToolsDeclarePermissionsConfirmationAndStrictSchemas() {
+        Map<String, String> permissions = new LinkedHashMap<>();
+        permissions.put("work_order.query", "WORK_ORDER_READ");
+        permissions.put("work_order.sync", "WORK_ORDER_READ");
+        permissions.put("work_order.create", "WORK_ORDER_CREATE");
+        permissions.put("work_order.accept", "WORK_ORDER_ACCEPT");
+        permissions.put("work_order.progress", "WORK_ORDER_PROGRESS");
+        permissions.put("work_order.complete", "WORK_ORDER_COMPLETE");
+        permissions.put("work_order.close", "WORK_ORDER_CLOSE");
+
+        permissions.forEach((name, permission) -> {
+            AgentToolSpec spec = AgentToolPolicy.of(name);
+            boolean write = !name.endsWith(".query") && !name.endsWith(".sync");
+            assertEquals(permission, spec.permission(), name);
+            assertEquals(write, spec.write(), name);
+            assertEquals(write ? "SERVER_PENDING_ACTION" : "NONE", spec.confirmationPolicy(), name);
+            assertEquals(false, spec.inputSchema().get("additionalProperties"), name);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> properties = (Map<String, Object>) spec.inputSchema().get("properties");
+            assertFalse(properties.containsKey("commandId"), name + " 不能允许模型指定 commandId");
+        });
+        assertEquals(List.of(), AgentToolPolicy.of("work_order.query").inputSchema().get("required"));
+        assertEquals(List.of("externalWorkOrderId"),
+                AgentToolPolicy.of("work_order.sync").inputSchema().get("required"));
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void exposedWorkOrderSchemasAreStrictWithoutRequiringQueryFilters() throws Exception {
+        AgentService service = service(expert());
+        invokeTool(service, "schema-session", "work_order.query", Map.of(), "查询工单");
+        ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.forClass(List.class);
+        verify(llm, times(2)).chat(anyList(), captor.capture());
+
+        Map<String, Map<String, Object>> schemas = new LinkedHashMap<>();
+        for (Map<String, Object> tool : captor.getAllValues().get(0)) {
+            Map<String, Object> function = (Map<String, Object>) tool.get("function");
+            String name = String.valueOf(function.get("name"));
+            if (name.startsWith("work_order.")) {
+                schemas.put(name, (Map<String, Object>) function.get("parameters"));
+            }
+        }
+
+        assertEquals(Set.of("work_order.query", "work_order.sync", "work_order.create",
+                "work_order.accept", "work_order.progress", "work_order.complete", "work_order.close"),
+                schemas.keySet());
+        schemas.forEach((name, schema) -> {
+            assertEquals(false, schema.get("additionalProperties"), name);
+            assertFalse(((Map<String, Object>) schema.get("properties")).containsKey("commandId"), name);
+        });
+        assertEquals(List.of(), schemas.get("work_order.query").get("required"));
+        assertEquals(List.of("externalWorkOrderId"), schemas.get("work_order.sync").get("required"));
+        Map<String, Object> legacy = (Map<String, Object>) captor.getAllValues().get(0).stream()
+                .filter(tool -> "list_issues".equals(((Map<String, Object>) tool.get("function")).get("name")))
+                .findFirst().orElseThrow().get("function");
+        assertNull(((Map<String, Object>) legacy.get("parameters")).get("additionalProperties"));
+    }
+
+    @Test
+    void workOrderReadToolsDelegateWithoutCreatingPendingActions() throws Exception {
+        AgentService service = service(expert());
+
+        Map<String, Object> query = invokeTool(service, "query-session", "work_order.query",
+                Map.of(), "查询全部工单");
+        Map<String, Object> sync = invokeTool(service, "sync-session", "work_order.sync",
+                Map.of("externalWorkOrderId", "WO-1"), "同步工单");
+
+        assertNull(query.get("pendingAction"));
+        assertNull(sync.get("pendingAction"));
+        verify(workOrderService).query(Map.of());
+        verify(workOrderService).sync("WO-1");
+        assertTrue(actions.isEmpty());
+    }
+
+    @Test
+    void everyExpertWorkOrderWriteCreatesPendingWithServerCommandId() throws Exception {
+        AgentService service = service(expert());
+        int session = 1;
+        for (String name : List.of("work_order.create", "work_order.accept",
+                "work_order.progress", "work_order.complete")) {
+            Map<String, Object> response = invokeTool(service, "work-order-" + session++, name,
+                    workOrderArgs(name), "请执行工单操作");
+            Map<String, Object> stored = pending(response);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> storedArgs = (Map<String, Object>) stored.get("args");
+            assertNotEquals("model-command-id", storedArgs.get("commandId"), name);
+            assertDoesNotThrow(() -> UUID.fromString(String.valueOf(storedArgs.get("commandId"))), name);
+        }
+
+        verifyNoInteractions(workOrderService);
+    }
+
+    @Test
+    void closeIsRestrictedToPlatformAdmin() throws Exception {
+        AgentService expertService = service(expert());
+        Map<String, Object> rejected = invokeTool(expertService, "expert-close", "work_order.close",
+                workOrderArgs("work_order.close"), "关闭工单");
+        assertTrue(String.valueOf(rejected.get("toolCalls")).contains("无权限"));
+        assertNull(rejected.get("pendingAction"));
+
+        AgentService adminService = service(new PlatformUser(
+                "admin-01", "平台管理员", Set.of("PLATFORM_ADMIN")));
+        Map<String, Object> accepted = invokeTool(adminService, "admin-close", "work_order.close",
+                workOrderArgs("work_order.close"), "关闭工单");
+        assertNotNull(accepted.get("pendingAction"));
+        verifyNoInteractions(workOrderService);
+    }
+
+    @Test
+    void workOrderConfirmationUsesStoredParametersAndExistingEndpoint() throws Exception {
+        AgentService service = service(expert());
+        Map<String, Object> created = invokeTool(service, "work-order-confirm", "work_order.create",
+                workOrderArgs("work_order.create"), "创建工单");
+        String actionId = String.valueOf(pending(created).get("id"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> storedArgs = (Map<String, Object>) pending(created).get("args");
+        String serverCommandId = String.valueOf(storedArgs.get("commandId"));
+        when(workOrderService.create(anyMap())).thenReturn(new WorkOrderResult(serverCommandId, "WO-1",
+                StandardWorkOrderStatus.CREATED, "REMOTE_CREATED", LocalDateTime.now(), "correlation-1"));
+        clearInvocations(llm);
+        Map<String, Object> body = new HashMap<>();
+        body.put("sessionId", "work-order-confirm");
+        body.put("actionId", actionId);
+        body.put("args", Map.of("commandId", "attacker-command", "title", "篡改标题"));
+
+        Map<String, Object> confirmed = new AgentController(service).confirmPendingAction(body);
+
+        assertEquals("SUCCESS", confirmed.get("status"));
+        ArgumentCaptor<Map<String, Object>> args = ArgumentCaptor.forClass(Map.class);
+        verify(workOrderService).create(args.capture());
+        assertEquals(serverCommandId, args.getValue().get("commandId"));
+        assertEquals("检修原油泵", args.getValue().get("title"));
+        verify(llm, never()).chat(anyList(), anyList());
+    }
+
+    @Test
+    void workOrderPendingParameterTamperingIsRejected() throws Exception {
+        AgentService service = service(expert());
+        Map<String, Object> created = invokeTool(service, "work-order-tamper", "work_order.create",
+                workOrderArgs("work_order.create"), "创建工单");
+        String actionId = String.valueOf(pending(created).get("id"));
+        actions.get(actionId).setArgsJson("{\"commandId\":\"attacker-command\",\"title\":\"篡改标题\"}");
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> service.confirmPendingAction("work-order-tamper", actionId));
+
+        assertEquals(409, error.getStatusCode().value());
+        verifyNoInteractions(workOrderService);
+    }
+
+    private Map<String, Object> workOrderArgs(String name) {
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("commandId", "model-command-id");
+        if ("work_order.create".equals(name)) {
+            args.put("deviceExternalCode", "P-101");
+            args.put("title", "检修原油泵");
+            args.put("description", "检查机械密封");
+            args.put("workType", "REPAIR");
+            args.put("professional", "MECHANICAL");
+            args.put("plannedStart", "2026-12-12T08:00:00");
+            args.put("plannedEnd", "2026-12-12T10:00:00");
+            args.put("attachments", List.of());
+            return args;
+        }
+        args.put("externalWorkOrderId", "WO-1");
+        args.put("expectedRemoteStatus", "REMOTE_STATUS");
+        Map<String, Object> parameters = switch (name) {
+            case "work_order.accept" -> new LinkedHashMap<>(Map.of("assignee", "expert-01"));
+            case "work_order.progress" -> new LinkedHashMap<>(Map.of("feedback", "已开始", "progressPercent", 20));
+            case "work_order.complete" -> new LinkedHashMap<>(Map.of("result", "检修完成"));
+            case "work_order.close" -> new LinkedHashMap<>(Map.of("closeComment", "确认关闭"));
+            default -> throw new IllegalArgumentException("未知工单写工具：" + name);
+        };
+        args.put("parameters", parameters);
+        return args;
+    }
+
     private String createPromotion(AgentService service) throws Exception {
         Map<String, Object> response = invokeTool(service, "s1", "promote_batch",
                 Map.of("batchId", 1), "确认入库");
@@ -463,7 +646,7 @@ class AgentToolExecutionSecurityTest {
         AgentService service = new AgentService(llm, ledgerService, mock(EquipmentService.class),
                 mock(StatsService.class), mock(EquipmentRepository.class), sessionRepo,
                 mock(AgentMessageRepository.class), packageService, proposals, guard, pendingActions,
-                mock(KnowledgeSearchService.class), mock(AnomalyAnalysisService.class), auditService);
+                mock(KnowledgeSearchService.class), mock(AnomalyAnalysisService.class), auditService, workOrderService);
         ReflectionTestUtils.setField(service, "maxRounds", 2);
         return service;
     }

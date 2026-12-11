@@ -392,7 +392,8 @@ class AgentTemplateProposalTest {
                 mock(AgentMessageRepository.class), mock(PackageService.class), proposals,
                 new AgentToolExecutionGuard(accessService),
                 mock(AgentPendingActionService.class), mock(com.example.equipment.knowledge.service.KnowledgeSearchService.class),
-                mock(com.example.equipment.analysis.service.AnomalyAnalysisService.class), mock(PlatformAuditService.class));
+                mock(com.example.equipment.analysis.service.AnomalyAnalysisService.class), mock(PlatformAuditService.class),
+                mock(com.example.equipment.workorder.service.WorkOrderService.class));
     }
 
     private List<Map<String, Object>> patch(Long fieldId) {

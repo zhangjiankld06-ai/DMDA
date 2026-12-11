@@ -10,6 +10,8 @@ import com.example.equipment.ledger.service.LedgerService;
 import com.example.equipment.platform.audit.PlatformAuditService;
 import com.example.equipment.platform.identity.PlatformUser;
 import com.example.equipment.repository.EquipmentRepository;
+import com.example.equipment.workorder.model.WorkOrderCommandType;
+import com.example.equipment.workorder.service.WorkOrderService;
 import com.example.equipment.service.EquipmentService;
 import com.example.equipment.service.StatsService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -49,6 +51,7 @@ public class AgentService {
     private final KnowledgeSearchService knowledgeSearchService;
     private final AnomalyAnalysisService analysisService;
     private final PlatformAuditService auditService;
+    private final WorkOrderService workOrderService;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Value("${agent.llm.max-rounds:6}")
@@ -425,8 +428,27 @@ public class AgentService {
                         "items", Map.of("type", "object")))),
                 args -> "模板修改方案必须由会话上下文创建"));
 
+        t.put("work_order.query", workOrderTool("work_order.query", "查询当前用户设备范围内的工单",
+                args -> toJson(workOrderService.query(args))));
+        t.put("work_order.sync", workOrderTool("work_order.sync", "从设备完整性平台同步指定工单",
+                args -> toJson(workOrderService.sync(str(args.get("externalWorkOrderId"))))));
+        t.put("work_order.create", workOrderTool("work_order.create", "创建工单，需用户确认",
+                args -> toJson(workOrderService.create(args))));
+        t.put("work_order.accept", workOrderTool("work_order.accept", "接收工单，需用户确认",
+                args -> toJson(workOrderService.transition(WorkOrderCommandType.ACCEPT, args))));
+        t.put("work_order.progress", workOrderTool("work_order.progress", "反馈工单执行进度，需用户确认",
+                args -> toJson(workOrderService.transition(WorkOrderCommandType.PROGRESS, args))));
+        t.put("work_order.complete", workOrderTool("work_order.complete", "完成工单，需用户确认",
+                args -> toJson(workOrderService.transition(WorkOrderCommandType.COMPLETE, args))));
+        t.put("work_order.close", workOrderTool("work_order.close", "关闭工单，需平台管理员和用户当次确认",
+                args -> toJson(workOrderService.transition(WorkOrderCommandType.CLOSE, args))));
+
         tools = t;
         return tools;
+    }
+
+    private ToolDef workOrderTool(String name, String desc, Function<Map<String, Object>, String> fn) {
+        return tool(desc, AgentToolPolicy.of(name).inputSchema(), fn);
     }
 
     private ToolDef tool(String desc, Map<String, Object> params, Function<Map<String, Object>, String> fn) {
@@ -467,6 +489,9 @@ public class AgentService {
             ToolDef def = tools().get(name);
             if (def == null) throw new IllegalArgumentException("未知智能体工具：" + name);
             if (spec.write() && !"SERVER_PROPOSAL".equals(spec.confirmationPolicy())) {
+                if (name.startsWith("work_order.")) {
+                    args.put("commandId", UUID.randomUUID().toString());
+                }
                 AgentPendingAction pending = pendingActionService.createPending(session.getSessionId(), spec, args);
                 return new ToolExecution("写操作已暂存，等待确认：" + pending.getId(), pending);
             }

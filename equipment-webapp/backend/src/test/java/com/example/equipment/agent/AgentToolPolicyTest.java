@@ -111,7 +111,8 @@ class AgentToolPolicyTest {
                 mock(EquipmentService.class), mock(StatsService.class), mock(EquipmentRepository.class),
                 sessionRepo, mock(AgentMessageRepository.class), mock(PackageService.class),
                 mock(AgentTemplateProposalService.class), new AgentToolExecutionGuard(access),
-                mock(AgentPendingActionService.class), knowledge, analyses, mock(PlatformAuditService.class));
+                mock(AgentPendingActionService.class), knowledge, analyses, mock(PlatformAuditService.class),
+                mock(com.example.equipment.workorder.service.WorkOrderService.class));
         ReflectionTestUtils.setField(service, "llm", llm);
         ReflectionTestUtils.setField(service, "maxRounds", 2);
         return service;

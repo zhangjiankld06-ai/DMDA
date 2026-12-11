@@ -19,13 +19,22 @@ public class PlatformAccessService {
     public static final String TEMPLATE_APPLY = "TEMPLATE_APPLY";
     public static final String KNOWLEDGE_WRITE = "KNOWLEDGE_WRITE";
     public static final String KNOWLEDGE_REVIEW = "KNOWLEDGE_REVIEW";
+    public static final String WORK_ORDER_READ = "WORK_ORDER_READ";
+    public static final String WORK_ORDER_CREATE = "WORK_ORDER_CREATE";
+    public static final String WORK_ORDER_ACCEPT = "WORK_ORDER_ACCEPT";
+    public static final String WORK_ORDER_PROGRESS = "WORK_ORDER_PROGRESS";
+    public static final String WORK_ORDER_COMPLETE = "WORK_ORDER_COMPLETE";
+    public static final String WORK_ORDER_CLOSE = "WORK_ORDER_CLOSE";
 
     private static final Set<String> EXPERT_PERMISSIONS = Set.of(
             EQUIPMENT_READ, TEMPLATE_APPLY, KNOWLEDGE_WRITE, KNOWLEDGE_REVIEW,
+            WORK_ORDER_READ, WORK_ORDER_CREATE, WORK_ORDER_ACCEPT, WORK_ORDER_PROGRESS, WORK_ORDER_COMPLETE,
             "BATCH_PROMOTE", "PACKAGE_EXECUTE", "ROW_FIX",
             "BATCH_VALIDATE", "REPORT_GENERATE", "TEMPLATE_PROPOSE");
     private static final Set<String> ADMIN_PERMISSIONS = Set.of(
             EQUIPMENT_READ, READ_ALL, TEMPLATE_APPLY, KNOWLEDGE_WRITE, KNOWLEDGE_REVIEW,
+            WORK_ORDER_READ, WORK_ORDER_CREATE, WORK_ORDER_ACCEPT, WORK_ORDER_PROGRESS, WORK_ORDER_COMPLETE,
+            WORK_ORDER_CLOSE,
             "BATCH_PROMOTE", "PACKAGE_EXECUTE", "ROW_FIX",
             "BATCH_VALIDATE", "REPORT_GENERATE", "TEMPLATE_PROPOSE");
 

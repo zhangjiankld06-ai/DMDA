@@ -45,6 +45,31 @@ public final class AgentToolPolicy {
             case "propose_template_patch" -> write(name, "暂存服务端模板修改方案供后续确认",
                     "TEMPLATE_PROPOSE", "SERVER_PROPOSAL", Map.of("changes", Map.of(
                             "type", "array", "items", Map.of("type", "object"))));
+            case "work_order.query" -> workOrder(name, "查询当前用户设备范围内的工单", false,
+                    "WORK_ORDER_READ", Map.of(
+                            "deviceExternalCode", type("string"),
+                            "standardStatus", Map.of("type", "string", "enum", java.util.Arrays.asList(
+                                    "CREATED", "ACCEPTED", "IN_PROGRESS", "COMPLETED", "CLOSED"))), List.of());
+            case "work_order.sync" -> workOrder(name, "从设备完整性平台同步指定工单", false,
+                    "WORK_ORDER_READ", Map.of("externalWorkOrderId", type("string")),
+                    List.of("externalWorkOrderId"));
+            case "work_order.create" -> workOrder(name, "创建工单，需用户确认", true,
+                    "WORK_ORDER_CREATE", Map.of(
+                            "deviceExternalCode", type("string"), "title", type("string"),
+                            "description", type("string"), "workType", type("string"),
+                            "professional", type("string"), "plannedStart", type("string"),
+                            "plannedEnd", type("string"), "attachments", Map.of(
+                                    "type", "array", "items", type("string"))),
+                    List.of("deviceExternalCode", "title", "description", "workType", "professional",
+                            "plannedStart", "plannedEnd"));
+            case "work_order.accept" -> workOrder(name, "接收工单，需用户确认", true,
+                    "WORK_ORDER_ACCEPT", transitionProperties("accept"), transitionRequired());
+            case "work_order.progress" -> workOrder(name, "反馈工单执行进度，需用户确认", true,
+                    "WORK_ORDER_PROGRESS", transitionProperties("progress"), transitionRequired());
+            case "work_order.complete" -> workOrder(name, "完成工单，需用户确认", true,
+                    "WORK_ORDER_COMPLETE", transitionProperties("complete"), transitionRequired());
+            case "work_order.close" -> workOrder(name, "关闭工单，需平台管理员和用户当次确认", true,
+                    "WORK_ORDER_CLOSE", transitionProperties("close"), transitionRequired());
             default -> throw new IllegalArgumentException("未知智能体工具：" + name);
         };
     }
@@ -71,6 +96,43 @@ public final class AgentToolPolicy {
         input.put("required", List.copyOf(properties.keySet()));
         return new AgentToolSpec(name, write, permission, confirmation, purpose, Map.copyOf(input),
                 write ? "SUCCESS_AND_FAILURE" : "READ_ONLY");
+    }
+
+    private static AgentToolSpec workOrder(String name, String purpose, boolean write, String permission,
+                                           Map<String, Object> properties, List<String> required) {
+        return new AgentToolSpec(name, write, permission, write ? "SERVER_PENDING_ACTION" : "NONE", purpose,
+                strictObject(properties, required), write ? "SUCCESS_AND_FAILURE" : "READ_ONLY");
+    }
+
+    private static Map<String, Object> transitionProperties(String action) {
+        return Map.of(
+                "externalWorkOrderId", type("string"),
+                "expectedRemoteStatus", type("string"),
+                "parameters", strictObject(switch (action) {
+                    case "accept" -> Map.of("assignee", type("string"), "comment", type("string"));
+                    case "progress" -> Map.of(
+                            "feedback", type("string"),
+                            "progressPercent", Map.of("type", "number", "minimum", 0, "maximum", 100),
+                            "hours", Map.of("type", "number", "minimum", 0));
+                    case "complete" -> Map.of(
+                            "result", type("string"), "actualFinish", type("string"),
+                            "acceptanceComment", type("string"));
+                    case "close" -> Map.of("closeComment", type("string"));
+                    default -> throw new IllegalArgumentException("未知工单流转动作：" + action);
+                }, List.of()));
+    }
+
+    private static List<String> transitionRequired() {
+        return List.of("externalWorkOrderId", "expectedRemoteStatus", "parameters");
+    }
+
+    private static Map<String, Object> strictObject(Map<String, Object> properties, List<String> required) {
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("type", "object");
+        input.put("properties", properties);
+        input.put("required", required);
+        input.put("additionalProperties", false);
+        return input;
     }
 
     private static Map<String, Object> type(String type) {
