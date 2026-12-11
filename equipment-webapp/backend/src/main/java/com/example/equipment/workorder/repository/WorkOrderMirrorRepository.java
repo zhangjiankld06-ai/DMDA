@@ -7,12 +7,15 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface WorkOrderMirrorRepository extends JpaRepository<WorkOrderMirror, Long> {
 
     Optional<WorkOrderMirror> findBySourceSystemAndExternalWorkOrderId(
             String sourceSystem, String externalWorkOrderId);
+
+    List<WorkOrderMirror> findByExternalWorkOrderId(String externalWorkOrderId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from WorkOrderMirror m where m.sourceSystem = :sourceSystem "

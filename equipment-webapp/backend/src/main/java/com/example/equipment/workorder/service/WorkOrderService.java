@@ -319,13 +319,9 @@ public class WorkOrderService {
         if (commandId == null || commandId.isBlank()) throw new IllegalArgumentException("commandId 不能为空");
         WorkOrderCommand found = commandRepo.findByCommandId(commandId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "工单命令不存在：" + commandId));
-        String expectedDevice = recoveryDevice(found);
-        if (explicit) {
-            if (expectedDevice == null) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无法确认首次命令设备范围，禁止恢复");
-            }
-            requireDeviceScope(expectedDevice);
-        }
+        RecoveryContext recovery = recoveryContext(found);
+        if (recovery == null) return Optional.empty();
+        if (explicit) requireDeviceScope(recovery.sourceSystem(), recovery.deviceExternalCode());
         if ("SUCCEEDED".equals(found.getStatus())) return Optional.of(snapshotResult(found));
         if (!UNRESOLVED_STATUSES.contains(found.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "只有 EXECUTING/UNKNOWN 命令需要恢复");
@@ -337,8 +333,8 @@ public class WorkOrderService {
         }
         if (!Boolean.TRUE.equals(command.getWriteAttempted())) return Optional.empty();
 
-        WorkOrderView remote = findRemoteForRecovery(command, expectedDevice);
-        if (remote == null || !recoveryAttributionMatches(command, remote, expectedDevice)) return Optional.empty();
+        WorkOrderView remote = findRemoteForRecovery(command, recovery);
+        if (remote == null || !recoveryAttributionMatches(command, remote, recovery)) return Optional.empty();
         requireTargetState(command.getType(), remote);
         String correlationId = command.getCorrelationId() == null || command.getCorrelationId().isBlank()
                 ? remote.correlationId() : command.getCorrelationId();
@@ -364,40 +360,66 @@ public class WorkOrderService {
         if (recoveryEnabled) recoverUnresolved();
     }
 
-    private String recoveryDevice(WorkOrderCommand command) {
-        if (command.getType() == CREATE) return createRequest(readPayload(command)).deviceExternalCode();
-        if (command.getExternalWorkOrderId() == null || command.getExternalWorkOrderId().isBlank()) return null;
-        return mirrorRepo.findBySourceSystemAndExternalWorkOrderId(sourceSystem, command.getExternalWorkOrderId())
-                .map(WorkOrderMirror::getDeviceExternalCode).orElse(null);
+    /** 仅供服务端已存储命令的授权、恢复和结果重放使用，不用于构造新的外部写请求。 */
+    private RecoveryContext recoveryContext(WorkOrderCommand command) {
+        Map<String, Object> stored = readPayload(command);
+        if (command.getType() == CREATE) {
+            String storedSource = stored.containsKey("sourceSystem")
+                    ? storedString(stored, "sourceSystem") : sourceSystem;
+            String device = storedString(stored, "deviceExternalCode");
+            if (storedSource == null || device == null) return null;
+            return new RecoveryContext(storedSource, device, storedString(stored, "title"));
+        }
+        String externalId = storedString(stored, "externalWorkOrderId");
+        if (externalId == null || (command.getExternalWorkOrderId() != null
+                && !command.getExternalWorkOrderId().equals(externalId))) return null;
+
+        Optional<WorkOrderMirror> current = mirrorRepo.findBySourceSystemAndExternalWorkOrderId(sourceSystem, externalId);
+        if (current.isPresent() && current.get().getDeviceExternalCode() != null
+                && !current.get().getDeviceExternalCode().isBlank()) {
+            return new RecoveryContext(sourceSystem, current.get().getDeviceExternalCode(), null);
+        }
+        List<WorkOrderMirror> matches = mirrorRepo.findByExternalWorkOrderId(externalId).stream()
+                .filter(mirror -> mirror.getSourceSystem() != null && !mirror.getSourceSystem().isBlank())
+                .filter(mirror -> mirror.getDeviceExternalCode() != null && !mirror.getDeviceExternalCode().isBlank())
+                .toList();
+        if (matches.size() != 1) return null;
+        WorkOrderMirror mirror = matches.get(0);
+        return new RecoveryContext(mirror.getSourceSystem(), mirror.getDeviceExternalCode(), null);
     }
 
-    private WorkOrderView findRemoteForRecovery(WorkOrderCommand command, String expectedDevice) {
-        if (expectedDevice == null) return null;
+    private WorkOrderView findRemoteForRecovery(WorkOrderCommand command, RecoveryContext recovery) {
         if (command.getExternalWorkOrderId() != null && !command.getExternalWorkOrderId().isBlank()) {
             return requireView(port.get(command.getExternalWorkOrderId()), command.getExternalWorkOrderId());
         }
-        if (command.getType() != CREATE) return null;
-        CreateWorkOrderRequest original = createRequest(readPayload(command));
+        if (command.getType() != CREATE || recovery.title() == null) return null;
         LocalDateTime createdAt = command.getCreatedAt();
-        WorkOrderQuery query = new WorkOrderQuery(expectedDevice, null, command.getCommandId(),
-                original.title(), createdAt == null ? null : createdAt.minusMinutes(5),
+        WorkOrderQuery query = new WorkOrderQuery(recovery.deviceExternalCode(), null, command.getCommandId(),
+                recovery.title(), createdAt == null ? null : createdAt.minusMinutes(5),
                 createdAt == null ? null : createdAt.plusMinutes(5));
         List<WorkOrderView> matches = port.query(query).stream()
                 .filter(view -> view != null && command.getCommandId().equals(view.commandId()))
-                .filter(view -> expectedDevice.equals(view.deviceExternalCode()))
-                .filter(view -> original.title().equals(view.title()))
+                .filter(view -> recovery.sourceSystem().equals(view.sourceSystem()))
+                .filter(view -> recovery.deviceExternalCode().equals(view.deviceExternalCode()))
+                .filter(view -> recovery.title().equals(view.title()))
                 .map(view -> requireView(view, null))
                 .toList();
         return matches.size() == 1 ? matches.get(0) : null;
     }
 
-    private boolean recoveryAttributionMatches(WorkOrderCommand command, WorkOrderView remote, String expectedDevice) {
+    private boolean recoveryAttributionMatches(WorkOrderCommand command, WorkOrderView remote,
+                                               RecoveryContext recovery) {
         return command.getCommandId().equals(remote.commandId())
-                && sourceSystem.equals(remote.sourceSystem())
-                && expectedDevice.equals(remote.deviceExternalCode())
+                && recovery.sourceSystem().equals(remote.sourceSystem())
+                && recovery.deviceExternalCode().equals(remote.deviceExternalCode())
                 && remote.correlationId() != null && !remote.correlationId().isBlank()
                 && (command.getCorrelationId() == null || command.getCorrelationId().isBlank()
                 || command.getCorrelationId().equals(remote.correlationId()));
+    }
+
+    private static String storedString(Map<String, Object> stored, String key) {
+        if (!(stored.get(key) instanceof String value) || value.isBlank()) return null;
+        return value.trim();
     }
 
     private ClaimOutcome claim(WorkOrderCommandType type, Map<String, Object> args,
@@ -439,17 +461,11 @@ public class WorkOrderService {
     }
 
     private void authorizeStoredCommand(WorkOrderCommand command) {
-        Map<String, Object> stored = readPayload(command);
-        WorkOrderAuditSanitizer.rejectSensitiveKeys(stored);
-        if (command.getType() == CREATE) {
-            requireDeviceScope(createRequest(stored).deviceExternalCode());
-            return;
+        RecoveryContext recovery = recoveryContext(command);
+        if (recovery == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "首次命令缺少可靠来源或设备归属，禁止重放");
         }
-        TransitionWorkOrderRequest original = transitionRequest(command.getType(), stored);
-        WorkOrderMirror mirror = mirrorRepo.findBySourceSystemAndExternalWorkOrderId(
-                        sourceSystem, original.externalWorkOrderId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "首次命令缺少设备镜像，禁止重放"));
-        requireDeviceScope(mirror.getDeviceExternalCode());
+        requireDeviceScope(recovery.sourceSystem(), recovery.deviceExternalCode());
     }
 
     private WorkOrderResult snapshotResult(WorkOrderCommand command) {
@@ -543,8 +559,12 @@ public class WorkOrderService {
     }
 
     private void requireDeviceScope(String deviceExternalCode) {
+        requireDeviceScope(sourceSystem, deviceExternalCode);
+    }
+
+    private void requireDeviceScope(String expectedSourceSystem, String deviceExternalCode) {
         EquipmentExternalMapping mapping = mappingRepo
-                .findBySourceSystemAndExternalEquipmentCodeAndEnabledTrue(sourceSystem, deviceExternalCode)
+                .findBySourceSystemAndExternalEquipmentCodeAndEnabledTrue(expectedSourceSystem, deviceExternalCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,
                         "无权限访问未启用或未映射的设备：" + deviceExternalCode));
         accessService.requireEquipmentRead(mapping.getEquipmentId());
@@ -750,6 +770,9 @@ public class WorkOrderService {
 
     private static String action(WorkOrderCommandType type) {
         return "work_order." + (type == null ? "transition" : type.name().toLowerCase(Locale.ROOT));
+    }
+
+    private record RecoveryContext(String sourceSystem, String deviceExternalCode, String title) {
     }
 
     private record ClaimOutcome(WorkOrderCommand command, WorkOrderResult replayed) {
