@@ -123,8 +123,8 @@ export function fetchRecognitions() {
 export function fetchRecognition(id) {
   return api.get(`/ledger/recognitions/${id}`);
 }
-export function confirmRecognition(id, fields) {
-  return api.post(`/ledger/recognitions/${id}/confirm`, fields || {});
+export function confirmRecognition(id, body) {
+  return api.post(`/ledger/recognitions/${id}/confirm`, body);
 }
 export function createTemplateFromRecognition(id) {
   return api.post(`/ledger/recognitions/${id}/create-template`, null, { timeout: 300000 });

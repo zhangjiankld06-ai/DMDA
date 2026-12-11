@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Card, Table, Button, Tag, Space, Empty, Alert, Input, Progress, message,
-  Descriptions, Divider, List, Popconfirm, Tooltip,
+  Descriptions, Divider, List, Popconfirm, Checkbox,
 } from 'antd';
 import {
   fetchAttachments, recognizeAttachment, confirmRecognition,
@@ -20,6 +20,104 @@ const TYPE_CN = {
   date: '日期', dictionary: '字典值',
 };
 
+const DEFAULT_CONFIDENCE_THRESHOLD = 0.8;
+
+function thresholdOf(result) {
+  const value = Number(result?.lowConfidenceThreshold);
+  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULT_CONFIDENCE_THRESHOLD;
+}
+
+function confidenceOf(value, threshold) {
+  const numeric = (typeof value === 'number' || (typeof value === 'string' && value.trim() !== ''))
+    ? Number(value) : NaN;
+  if (!Number.isFinite(numeric) || numeric < 0 || numeric > 1) {
+    return { state: 'unknown', percent: '未评估', needsReview: true, label: '未评估 · 需核对' };
+  }
+  const percent = `${Math.round(numeric * 100)}%`;
+  if (numeric < threshold) {
+    return { state: 'low', percent, needsReview: true, label: '低置信 · 需核对' };
+  }
+  return { state: 'high', percent, needsReview: false, label: '' };
+}
+
+function confidenceSummary(result) {
+  const threshold = thresholdOf(result);
+  const rows = Array.isArray(result?.rows) ? result.rows : [];
+  const values = rows.length
+    ? rows.flatMap((row, index) => Object.keys(row || {}).map((field) => result.rowConfidences?.[index]?.[field]))
+    : Object.keys(result?.fields || {}).map((field) => result.fieldConfidence?.[field]);
+  const assessed = values.map((value) => confidenceOf(value, threshold));
+  return {
+    low: assessed.filter((item) => item.state === 'low').length,
+    unknown: assessed.filter((item) => item.state === 'unknown').length,
+  };
+}
+
+function ConfidenceValue({ value, threshold, children }) {
+  const confidence = confidenceOf(value, threshold);
+  return (
+    <div
+      data-confidence-state={confidence.state}
+      title={confidence.needsReview ? `${confidence.percent}，请人工核对` : `识别置信度 ${confidence.percent}`}
+      style={{
+        display: 'block', padding: 4, borderRadius: 4,
+        background: confidence.needsReview ? '#fff7e6' : 'transparent',
+      }}
+    >
+      {children}
+      <div style={{ marginTop: 4, fontSize: 12 }}>
+        <span style={{ color: '#595959', marginRight: 6 }}>{confidence.percent}</span>
+        {confidence.needsReview && <Tag color="orange" style={{ marginInlineEnd: 0 }}>{confidence.label}</Tag>}
+      </div>
+    </div>
+  );
+}
+
+function reviewValue(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
+function ReviewSnapshot({ review }) {
+  const multi = (review.originalRows || []).length > 0 || (review.finalRows || []).length > 0;
+  const original = multi ? review.originalRows : review.originalFields;
+  const final = multi ? review.finalRows : review.finalFields;
+  return (
+    <div style={{ marginTop: 16 }}>
+      <Divider orientation="left" style={{ margin: '8px 0 16px' }}>人工核对快照</Divider>
+      <Descriptions column={3} size="small" style={{ marginBottom: 12 }}>
+        <Descriptions.Item label="核对人">{review.reviewedBy || '—'}</Descriptions.Item>
+        <Descriptions.Item label="核对时间">{review.reviewedAt || '—'}</Descriptions.Item>
+        <Descriptions.Item label="低置信核对">
+          {review.lowConfidenceAcknowledged || review.ack ? '已确认' : '无需确认'}
+        </Descriptions.Item>
+      </Descriptions>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginBottom: 12 }}>
+        <div>
+          <b>原值</b>
+          <pre style={{ background: '#fafafa', padding: 12, borderRadius: 6, fontSize: 12, whiteSpace: 'pre-wrap' }}>{JSON.stringify(original || {}, null, 2)}</pre>
+        </div>
+        <div>
+          <b>最终值</b>
+          <pre style={{ background: '#fafafa', padding: 12, borderRadius: 6, fontSize: 12, whiteSpace: 'pre-wrap' }}>{JSON.stringify(final || {}, null, 2)}</pre>
+        </div>
+      </div>
+      <Table
+        rowKey={(item, index) => `${item.path}-${index}`}
+        size="small"
+        pagination={false}
+        dataSource={review.changes || []}
+        locale={{ emptyText: '核对时未修改识别值' }}
+        columns={[
+          { title: '字段路径', dataIndex: 'path', width: 220 },
+          { title: '原值', dataIndex: 'before', render: reviewValue },
+          { title: '最终值', dataIndex: 'after', render: reviewValue },
+        ]}
+      />
+    </div>
+  );
+}
+
 /** 智能识别：图片/PDF 使用视觉模型；Word 正文/表格使用文本模型，再匹配模板。 */
 export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) {
   const [attachments, setAttachments] = useState([]);
@@ -27,6 +125,8 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
   const [loadingId, setLoadingId] = useState(null);
   const [result, setResult] = useState(null);
   const [fields, setFields] = useState({});
+  const [rows, setRows] = useState([]);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const loadAttachments = () => fetchAttachments().then((r) => {
@@ -40,16 +140,23 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
     loadRecognitions();
   }, []);
 
+  const showResult = (data) => {
+    setResult(data);
+    setFields(data.fields || {});
+    setRows(Array.isArray(data.rows) ? data.rows.map((row) => ({ ...row })) : []);
+    setAcknowledged(false);
+  };
+
   const doRecognize = async (att) => {
     setLoadingId(att.id);
     setResult(null);
     try {
       const r = await recognizeAttachment(att.id);
-      setResult(r.data);
-      setFields(r.data.fields || {});
+      showResult(r.data);
       loadRecognitions();
       message.success(r.data.matched ? `匹配到模板 ${r.data.templateCode}` : '未匹配到模板，已生成模板建议');
     } catch (e) {
+      loadRecognitions();
       message.error('识别失败：' + (e.response?.data?.message || e.message));
     } finally {
       setLoadingId(null);
@@ -59,8 +166,7 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
   const openRecognition = async (id) => {
     try {
       const r = await fetchRecognition(id);
-      setResult({ ...r.data, proposal: r.data.proposal, missingRequired: [] });
-      setFields(r.data.fields || {});
+      showResult(r.data);
     } catch (e) {
       message.error('加载失败：' + e.message);
     }
@@ -68,13 +174,21 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
 
   const doConfirm = async () => {
     if (!result) return;
+    const summary = confidenceSummary(result);
+    if ((summary.low > 0 || summary.unknown > 0) && !acknowledged) {
+      message.warning('请先勾选已核对全部低置信及未评估字段');
+      return;
+    }
     setBusy(true);
     try {
-      // 多行（表格截图）：不传覆盖值，后端按 rows 数组整体入库；单行（铭牌）：传用户核对过的字段
       const isMulti = Array.isArray(result.rows) && result.rows.length > 0;
-      const r = await confirmRecognition(result.id, isMulti ? null : fields);
+      const body = isMulti
+        ? { rows, lowConfidenceAcknowledged: acknowledged }
+        : { fields, lowConfidenceAcknowledged: acknowledged };
+      const r = await confirmRecognition(result.id, body);
       message.success(`已生成批次 ${r.data.batchNo}（${r.data.totalRows || 1} 行），去「补齐与确认」校验`);
       setResult(null);
+      setAcknowledged(false);
       loadRecognitions();
       if (onBatchCreated) onBatchCreated(r.data.batchId);
     } catch (e) {
@@ -101,6 +215,11 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
   };
 
   const proposal = result?.proposal;
+  const threshold = thresholdOf(result);
+  const summary = confidenceSummary(result);
+  const needsReview = summary.low > 0 || summary.unknown > 0;
+  const canConfirm = !result?.status || result.status === 'pending';
+  const isMulti = Array.isArray(result?.rows) && result.rows.length > 0;
 
   return (
     <div>
@@ -109,7 +228,7 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
         showIcon
         style={{ marginBottom: 16 }}
         message="智能识别：图片 / PDF / Word → 字段 → 自动匹配模板"
-        description="图片/PDF 由视觉模型读图；Word 先抽取正文和表格，再由默认文本模型识别。匹配到模板（置信度 ≥75%）→ 确认后生成批次入数据池；匹配不上 → 由模型给出建议模板与规则，你确认后可一键建模板。"
+        description="图片/PDF 由视觉模型读图；Word 先抽取正文和表格，再由默认文本模型识别。匹配模板后须人工核对低置信及未评估字段，确认才生成批次；匹配不上可查看建议模板与规则。"
       />
 
       <Card title={`待识别资料（${attachments.length}）`} style={{ marginBottom: 16 }}>
@@ -154,42 +273,74 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
         <Card
           title={`识别结果：${result.fileName}`}
           style={{ marginBottom: 16 }}
-          extra={<Tag color={result.matched ? 'green' : 'orange'}>{result.matched ? '匹配成功' : '未匹配'}</Tag>}
+          extra={result.status === 'failed'
+            ? <Tag color="red">识别失败</Tag>
+            : (result.status === 'confirmed'
+              ? <Tag color="green">已确认</Tag>
+              : <Tag color={result.matched ? 'green' : 'orange'}>{result.matched ? '匹配成功' : '未匹配'}</Tag>)}
         >
           <Descriptions column={3} size="small" style={{ marginBottom: 12 }}>
             <Descriptions.Item label="识别方式">{result.engine === 'vision' ? '视觉识别' : '文本抽取'}</Descriptions.Item>
             <Descriptions.Item label="匹配模板">{result.templateCode || '—'}</Descriptions.Item>
             <Descriptions.Item label="置信度">
-              {result.confidence ? (
+              {result.confidence !== null && result.confidence !== undefined && result.confidence !== '' ? (
                 <Progress percent={Math.round(Number(result.confidence) * 100)} size="small" style={{ width: 140 }} />
               ) : '—'}
             </Descriptions.Item>
           </Descriptions>
 
           {result.reason && (
-            <Alert type="warning" showIcon message={result.reason} style={{ marginBottom: 12 }} />
+            <Alert type={result.status === 'failed' ? 'error' : 'warning'} showIcon message={result.reason} style={{ marginBottom: 12 }} />
           )}
 
-          {result.matched ? (
+          {result.status !== 'failed' && (result.matched ? (
             <>
-              {Array.isArray(result.rows) && result.rows.length > 0 ? (
+              <Alert
+                type={needsReview ? 'warning' : 'success'}
+                showIcon
+                style={{ marginBottom: 12 }}
+                message={`字段置信核对：低置信 ${summary.low} 个 · 未评估 ${summary.unknown} 个`}
+                description={needsReview ? '橙色字段须逐项核对；编辑识别值不会重估原置信度。' : '全部字段均已评估且达到阈值。'}
+              />
+              {needsReview && canConfirm && (
+                <Checkbox
+                  checked={acknowledged}
+                  onChange={(e) => setAcknowledged(e.target.checked)}
+                  style={{ marginBottom: 12 }}
+                >
+                  已核对全部低置信及未评估字段
+                </Checkbox>
+              )}
+              {isMulti ? (
                 <>
                   <Divider orientation="left" style={{ margin: '8px 0' }}>
-                    提取到的记录（{result.rows.length} 行 · 到「补齐与确认」中逐行修正）
+                    提取到的记录（{rows.length} 行 · 逐格核对并修改）
                   </Divider>
                   <Table
                     size="small"
                     pagination={false}
                     scroll={{ x: 'max-content', y: 360 }}
-                    dataSource={result.rows.map((row, i) => ({ ...row, __i: i }))}
+                    dataSource={rows.map((row, i) => ({ ...row, __i: i }))}
                     rowKey="__i"
                     columns={(() => {
-                      const keys = Object.keys(result.rows[0] || {});
+                      const keys = [...new Set(rows.flatMap((row) => Object.keys(row || {})))];
                       return [
-                        { title: '行', dataIndex: '__i', width: 56, fixed: 'left',
-                          render: (i) => i + 1 },
+                        { title: '行', dataIndex: '__i', width: 56, fixed: 'left', render: (i) => i + 1 },
                         ...keys.map((k) => ({
-                          title: k, dataIndex: k, width: 150, ellipsis: true,
+                          title: k, dataIndex: k, width: 190,
+                          render: (_, record) => (
+                            <ConfidenceValue value={result.rowConfidences?.[record.__i]?.[k]} threshold={threshold}>
+                              <Input
+                                size="small"
+                                aria-label={`第${record.__i + 1}行 ${k}`}
+                                value={rows[record.__i]?.[k] ?? ''}
+                                disabled={!canConfirm}
+                                onChange={(e) => setRows((previous) => previous.map((row, index) => (
+                                  index === record.__i ? { ...row, [k]: e.target.value } : row
+                                )))}
+                              />
+                            </ConfidenceValue>
+                          ),
                         })),
                       ];
                     })()}
@@ -206,13 +357,17 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
                     columns={[
                       { title: '字段', dataIndex: 'k', width: 200 },
                       {
-                        title: '值（可编辑）', dataIndex: 'v',
+                        title: '值（可编辑）与识别置信度', dataIndex: 'v',
                         render: (v, r) => (
-                          <Input
-                            size="small"
-                            value={fields[r.k] ?? ''}
-                            onChange={(e) => setFields({ ...fields, [r.k]: e.target.value })}
-                          />
+                          <ConfidenceValue value={result.fieldConfidence?.[r.k]} threshold={threshold}>
+                            <Input
+                              size="small"
+                              aria-label={`识别字段 ${r.k}`}
+                              value={fields[r.k] ?? ''}
+                              disabled={!canConfirm}
+                              onChange={(e) => setFields((previous) => ({ ...previous, [r.k]: e.target.value }))}
+                            />
+                          </ConfidenceValue>
                         ),
                       },
                     ]}
@@ -228,16 +383,18 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
                   description={result.missingRequired.join('、')}
                 />
               )}
-              <Space style={{ marginTop: 16 }}>
-                <Popconfirm
-                  title="确认生成批次？"
-                  description="将把这批字段写入数据池（单行），之后可正常校验与入库。"
-                  onConfirm={doConfirm}
-                  okText="确认"
-                >
-                  <Button type="primary" loading={busy}>确认并生成批次</Button>
-                </Popconfirm>
-              </Space>
+              {canConfirm && (
+                <Space style={{ marginTop: 16 }}>
+                  <Popconfirm
+                    title="确认生成批次？"
+                    description={`将把核对后的${isMulti ? `${rows.length} 行记录` : '字段'}写入数据池，之后可正常校验与入库。`}
+                    onConfirm={doConfirm}
+                    okText="确认"
+                  >
+                    <Button type="primary" loading={busy} disabled={needsReview && !acknowledged}>确认并生成批次</Button>
+                  </Popconfirm>
+                </Space>
+              )}
             </>
           ) : (
             <>
@@ -294,7 +451,9 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
                 </>
               ) : <Empty description="模型未给出模板建议" />}
             </>
-          )}
+          ))}
+
+          {result.review && <ReviewSnapshot review={result.review} />}
 
           {result.rawText && (
             <details style={{ marginTop: 16 }}>
@@ -319,19 +478,19 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
               { title: '文件', dataIndex: 'fileName', ellipsis: true },
               {
                 title: '结果', dataIndex: 'matched', width: 110,
-                render: (m, r) => (m
-                  ? <Tag color="green">{r.templateCode}</Tag>
-                  : <Tag color="orange">未匹配</Tag>),
+                render: (m, r) => (r.status === 'failed'
+                  ? <Tag color="red">失败</Tag>
+                  : (m ? <Tag color="green">{r.templateCode}</Tag> : <Tag color="orange">未匹配</Tag>)),
               },
               {
                 title: '置信度', dataIndex: 'confidence', width: 90,
-                render: (c) => (c ? Math.round(Number(c) * 100) + '%' : '—'),
+                render: (c) => (c !== null && c !== undefined && c !== '' ? Math.round(Number(c) * 100) + '%' : '—'),
               },
               {
                 title: '状态', dataIndex: 'status', width: 100,
                 render: (s) => (
-                  <Tag color={{ pending: 'blue', confirmed: 'green', created: 'purple', rejected: 'default' }[s] || 'default'}>
-                    {{ pending: '待处理', confirmed: '已生成批次', created: '已建模板', rejected: '已忽略' }[s] || s}
+                  <Tag color={{ pending: 'blue', confirmed: 'green', created: 'purple', failed: 'red', rejected: 'default' }[s] || 'default'}>
+                    {{ pending: '待处理', confirmed: '已生成批次', created: '已建模板', failed: '失败', rejected: '已忽略' }[s] || s}
                   </Tag>
                 ),
               },

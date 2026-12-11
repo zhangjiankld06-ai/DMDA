@@ -8,7 +8,7 @@ import {
   uploadLedger, fetchTemplates, fetchBatches,
   uploadPackage, executePackage, fetchPackages, fetchPackage, assignPackageFileTemplate,
   uploadAttachment, fetchAttachments, attachmentDownloadUrl,
-  recognizeAttachment, confirmRecognition, validateBatch,
+  recognizeAttachment,
 } from '../api';
 
 const STATUS_CN = {
@@ -233,7 +233,7 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
       const kind = res.data?.kind;
       const attId = res.data?.id;
 
-      // 图片 / PDF / Word：归档后继续走「识别字段 → 匹配模板 → 生成批次 → 校验」
+      // 图片 / PDF / Word：识别成功后等待人工核对，确认时才生成批次。
       // 旧 Word 附件可能仍是 kind=other，因此同时按扩展名兼容。
       if (attId && (kind === 'image' || kind === 'pdf' || kind === 'word' || /\.(doc|docx)$/i.test(file.name))) {
         setPhase('recognizing');
@@ -243,32 +243,21 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
         const fieldCount = Object.keys(d.fields || {}).length;
 
         if (d.matched) {
-          setPhase('importing');
-          // 多行（表格截图）时后端存的是 rows 数组，不传覆盖字段；单行（铭牌）时把识别值传回
           const isMulti = Array.isArray(d.rows) && d.rows.length > 0;
-          const cf = await confirmRecognition(d.id, isMulti ? null : (d.fields || {}));
-          const batchId = cf.data.batchId;
-          const batchNo = cf.data.batchNo;
-          const rowCount = cf.data.totalRows || (isMulti ? d.rows.length : 1);
-
-          // 自动跑一遍校验，用户进「补齐与确认」就能直接看到问题清单
-          let issueTxt = '';
-          try {
-            const v = await validateBatch(batchId);
-            issueTxt = `，校验出 ${v.data?.problemCount ?? 0} 个问题`;
-          } catch (err) { /* 校验失败不影响入池 */ }
-
+          const rowCount = isMulti ? d.rows.length : 1;
+          const lowCount = d.lowConfidenceFields?.length || 0;
+          const unknownCount = d.unevaluatedFields?.length || 0;
+          const reviewNote = `低置信 ${lowCount} 个 · 未评估 ${unknownCount} 个 · 到识别与抽取人工核对后生成批次`;
           setResults((prev) => [...prev, {
             file: file.name,
             ok: true,
+            pendingReview: true,
+            recognitionId: d.id,
             templateCode: d.templateCode,
             rows: rowCount,
-            batchNo,
-            note: `识别 ${rowCount} 条记录 · 置信度 ${pct}%${issueTxt}`,
+            note: `识别 ${rowCount} 条记录 · 置信度 ${pct}% · ${reviewNote}`,
           }]);
-          message.success(`${file.name}：识别 ${rowCount} 条记录 → ${d.templateCode}，已入数据池${issueTxt}`);
-          loadBatches();
-          if (onUploaded) onUploaded(batchId);
+          message.warning(`${file.name}：识别完成，${reviewNote}`);
         } else {
           const rowsCount = Array.isArray(d.rows) ? d.rows.length : 0;
           setResults((prev) => [...prev, {
@@ -391,8 +380,8 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
             description={
               <div>
                 <b>Excel</b>（.xlsx/.xls）→ 解析表头、匹配模板、自动标准化并留痕、写入数据池；不超过 2000 行会自动校验，之后可线上修改或导出 Excel 线下修改；
-                <b>图片 / PDF</b>（铭牌、台账照片、扫描件）→ 大模型读图识别字段 → 自动匹配模板 → 生成批次并校验，之后去「补齐与确认」修正入库；
-                <b>Word</b>（.doc/.docx）→ 正文/表格抽取 → 模板识别 → 台账草稿，沿用现有确认入池与校验链；
+                <b>图片 / PDF</b>（铭牌、台账照片、扫描件）→ 大模型读图识别字段 → 自动匹配模板 → 到「识别与抽取」人工核对后生成批次；
+                <b>Word</b>（.doc/.docx）→ 正文/表格抽取 → 模板识别 → 人工核对，确认后生成批次并进入校验链；
                 <b>压缩包</b>（.zip）→ 先清点（已知模板 Excel 待确认入池 / 未知模板待指定 / 附件归档），确认后一键处理；
                 <b>其他文件</b>（txt/csv）→ 归档到附件库，可下载查看
               </div>
@@ -472,7 +461,7 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
 
           {results.length > 0 && (
             <Table
-              rowKey={(r) => r.file + r.batchNo}
+              rowKey={(r) => r.file + (r.batchNo || r.recognitionId || '')}
               size="small"
               pagination={false}
               dataSource={results}
@@ -480,9 +469,9 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
                 { title: '文件', dataIndex: 'file', ellipsis: true },
                 {
                   title: '结果', dataIndex: 'ok', width: 100,
-                  render: (ok, r) => (ok
-                    ? <Tag color="green">成功</Tag>
-                    : (r.needTemplate ? <Tag color="orange">待建模板</Tag> : <Tag color="red">失败</Tag>)),
+                  render: (ok, r) => (r.pendingReview
+                    ? <Tag color="orange">待人工核对</Tag>
+                    : (ok ? <Tag color="green">成功</Tag> : (r.needTemplate ? <Tag color="orange">待建模板</Tag> : <Tag color="red">失败</Tag>))),
                 },
                 { title: '匹配模板', dataIndex: 'templateCode', width: 120, render: (v) => v || '-' },
                 { title: '行数', dataIndex: 'rows', width: 70, render: (v) => v ?? '-' },
@@ -494,6 +483,12 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
                 {
                   title: '错误信息', dataIndex: 'error', ellipsis: true,
                   render: (v) => (v ? <span style={{ color: '#cf1322' }}>{v}</span> : '-'),
+                },
+                {
+                  title: '操作', key: 'reviewAction', width: 90,
+                  render: (_, r) => (r.pendingReview && onGo
+                    ? <Button size="small" type="link" onClick={() => onGo('extract')}>去核对</Button>
+                    : '-'),
                 },
               ]}
             />

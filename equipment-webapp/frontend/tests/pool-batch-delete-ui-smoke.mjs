@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { withPage } from './helpers/edge.mjs';
 
+const pageUrl = process.env.APP_URL || 'http://127.0.0.1:5173/';
+
 await withPage(async (page) => {
   const deleted = new Set();
   const deleteRequests = [];
@@ -199,4 +201,4 @@ await withPage(async (page) => {
   assert.deepEqual(otherWrites, [], `不得发送其他写请求：${JSON.stringify(otherWrites)}`);
   assert.deepEqual(page.errors.filter(Boolean), [], '浏览器不应有未捕获异常');
   console.log('Pool batch delete UI passed: 3 intercepted DELETE requests (2 success + 1 HTTP 400), no other writes; rapid entry clicks create one modal, delayed DELETE blocks another modal/request, cancellation/failure/success release the guard, selection and imported warning verified.');
-}, { port: 9239 });
+}, { url: pageUrl, port: 9239 });
