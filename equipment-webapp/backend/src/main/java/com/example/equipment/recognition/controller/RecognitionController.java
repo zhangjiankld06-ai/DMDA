@@ -2,6 +2,7 @@ package com.example.equipment.recognition.controller;
 
 import com.example.equipment.recognition.service.RecognitionService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -36,8 +37,14 @@ public class RecognitionController {
     /** 确认字段 → 生成批次进数据池 */
     @PostMapping("/{id}/confirm")
     public Map<String, Object> confirm(@PathVariable Long id,
-                                       @RequestBody(required = false) Map<String, String> fields) throws Exception {
-        return service.confirmAsBatch(id, fields);
+                                       @RequestBody(required = false) Map<String, Object> body) throws Exception {
+        return service.confirmAsBatch(id, body);
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, Object> badRequest(RuntimeException error) {
+        return Map.of("message", error.getMessage() == null ? "请求处理失败" : error.getMessage());
     }
 
     /** 采用建议模板创建新模板 */

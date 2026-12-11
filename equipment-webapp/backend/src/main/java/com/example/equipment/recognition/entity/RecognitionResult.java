@@ -38,12 +38,20 @@ public class RecognitionResult {
     @Column(name = "fields_json", columnDefinition = "TEXT")
     private String fieldsJson;
 
+    /** 与 fieldsJson 的对象/数组结构对齐的逐字段置信度。 */
+    @Column(name = "field_confidence_json", columnDefinition = "TEXT")
+    private String fieldConfidenceJson;
+
+    /** 人工核对前后的值、差异、确认人与时间快照。 */
+    @Column(name = "review_json", columnDefinition = "TEXT")
+    private String reviewJson;
+
     @Column(name = "proposal_json", columnDefinition = "TEXT")
     private String proposalJson;
 
     private String reason;
 
-    /** pending / confirmed / created / rejected */
+    /** pending / confirmed / created / rejected / failed */
     private String status;
 
     @Column(name = "batch_id")

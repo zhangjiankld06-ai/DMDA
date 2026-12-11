@@ -108,7 +108,11 @@ class RecognitionServiceTest {
 
         assertTrue(error.getMessage().contains("未抽取到"));
         verify(llm, never()).chat(anyList(), any(), anyString(), anyBoolean());
-        verify(recRepo, never()).save(any());
+        ArgumentCaptor<RecognitionResult> failed = ArgumentCaptor.forClass(RecognitionResult.class);
+        verify(recRepo).save(failed.capture());
+        assertEquals("failed", failed.getValue().getStatus());
+        assertEquals("text", failed.getValue().getEngine());
+        assertTrue(failed.getValue().getReason().contains("未抽取到"));
     }
 
     @Test
@@ -122,12 +126,15 @@ class RecognitionServiceTest {
 
         assertTrue(error.getMessage().contains("大模型未配置"));
         verify(llm, never()).chat(anyList(), any(), anyString(), anyBoolean());
+        verify(recRepo, never()).save(any());
     }
 
     private RecognitionService service() {
         return new RecognitionService(llm, attRepo, recRepo, rulePackService,
                 mock(RulePackTemplateRepository.class), mock(RulePackFieldRepository.class),
-                mock(RulePackDictRepository.class), batchRepo, rowRepo);
+                mock(RulePackDictRepository.class), batchRepo, rowRepo,
+                mock(com.example.equipment.platform.identity.PlatformIdentityProvider.class),
+                new RecognitionFailureRecorder(recRepo));
     }
 
     private Attachment attachment(Long id, String name, Path file) {

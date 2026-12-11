@@ -328,3 +328,25 @@ CREATE TABLE IF NOT EXISTS knowledge_case (
   CONSTRAINT fk_knowledge_case_anomaly FOREIGN KEY (source_anomaly_id) REFERENCES anomaly_event (id),
   CONSTRAINT fk_knowledge_case_draft FOREIGN KEY (source_draft_id) REFERENCES business_draft (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='设备历史缺陷与检修案例';
+
+-- 21. 智能识别结果与人工核对快照
+CREATE TABLE IF NOT EXISTS recognition_result (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  attachment_id BIGINT,
+  file_name VARCHAR(255),
+  engine VARCHAR(32) COMMENT 'vision/text',
+  raw_text MEDIUMTEXT,
+  matched TINYINT,
+  template_code VARCHAR(64),
+  confidence DECIMAL(10,4) COMMENT '模板匹配置信度，不表示字段置信度',
+  fields_json TEXT COMMENT '识别字段对象或多行数组',
+  field_confidence_json TEXT COMMENT '逐字段置信度，与fields_json对象/数组结构对齐',
+  review_json TEXT COMMENT '人工核对原值、最终值、差异、确认人与时间快照',
+  proposal_json TEXT,
+  reason VARCHAR(1000),
+  status VARCHAR(32) COMMENT 'pending/confirmed/created/rejected/failed',
+  batch_id BIGINT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_recognition_attachment (attachment_id, id),
+  KEY idx_recognition_batch (batch_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='智能识别结果与人工核对快照';
