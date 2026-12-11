@@ -86,8 +86,12 @@ export default function App() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);   // 上传/识别/解压进行中：弹窗不允许关闭
   const [poolRefresh, setPoolRefresh] = useState(0);   // 弹窗关闭后让数据池重新拉行数
+  const [focusRecognitionId, setFocusRecognitionId] = useState(null);
 
-  const go = (k) => setPage(k);
+  const go = (k, recognitionId = null) => {
+    setFocusRecognitionId(k === 'extract' ? recognitionId : null);
+    setPage(k);
+  };
 
   const setKnowledgeEquipmentId = (value) => {
     setKnowledgeEquipmentIdState(value);
@@ -99,7 +103,7 @@ export default function App() {
   // 关闭弹窗 = 本轮上传结束：不管成功几个文件，都让数据池刷新一次
   const closeUpload = () => { setUploadOpen(false); setPoolRefresh((x) => x + 1); };
   // 弹窗内的"去某页面"跳转：先关弹窗再切页
-  const goFromUpload = (k) => { closeUpload(); go(k); };
+  const goFromUpload = (k, recognitionId) => { closeUpload(); go(k, recognitionId); };
 
   // 待确认草案数：挂载时 + 每次切页时刷新，用于菜单徽标
   useEffect(() => {
@@ -128,7 +132,15 @@ export default function App() {
     switch (page) {
       case 'flow': return <FlowPage />;
       case 'cockpit': return <CockpitPage onGo={go} />;
-      case 'extract': return <ExtractPage batchId={batchId} onSelectBatch={setBatchId} onGo={go} />;
+      case 'extract': return (
+        <ExtractPage
+          batchId={batchId}
+          onSelectBatch={setBatchId}
+          onGo={go}
+          focusRecognitionId={focusRecognitionId}
+          onFocusRecognitionConsumed={() => setFocusRecognitionId(null)}
+        />
+      );
       case 'pool': return (
         <PoolPage
           batchId={batchId}
@@ -176,7 +188,7 @@ export default function App() {
           selectedKeys={[page]}
           openKeys={openModules}
           onOpenChange={setOpenModules}
-          onClick={(e) => setPage(e.key)}
+          onClick={(e) => go(e.key)}
           items={menuWithBadge}
           style={{ borderInlineEnd: 'none', maxHeight: 'calc(100vh - 76px)', overflowY: 'auto' }}
         />

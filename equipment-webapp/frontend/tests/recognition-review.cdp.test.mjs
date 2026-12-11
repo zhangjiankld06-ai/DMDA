@@ -159,6 +159,12 @@ const details = {
     fieldConfidence: { 设备名称: 0.99, 设备编码: 0.98 }, rowConfidences: [], lowConfidenceThreshold: 0.8,
     lowConfidenceFields: [], unevaluatedFields: [], missingRequired: [], review: null,
   },
+  901: {
+    id: 901, fileName: 'pending.png', engine: 'vision', matched: true, templateCode: 'SBZSJ-02', confidence: 0.9,
+    status: 'pending', fields: { 设备名称: '泵', 设备编码: 'P-901' }, rows: [], fieldConfidence: { 设备名称: 0.4 },
+    rowConfidences: [], lowConfidenceThreshold: 0.8, lowConfidenceFields: [{ field: '设备名称' }],
+    unevaluatedFields: [{ field: '设备编码' }], missingRequired: [], review: null,
+  },
 };
 
 test('识别字段人工核对、确认 envelope、历史快照与上传待核对全链路', { timeout: 90000 }, async () => {
@@ -221,12 +227,7 @@ test('识别字段人工核对、确认 envelope、历史快照与上传待核�
       } else if (request.method === 'POST' && url.pathname === '/api/ledger/attachments/upload') {
         await json(requestId, { id: 901, fileName: 'pending.png', kind: 'image', ext: 'png', duplicated: false, note: '图片已归档' });
       } else if (request.method === 'POST' && url.pathname === '/api/ledger/recognitions/901') {
-        await json(requestId, {
-          id: 901, fileName: 'pending.png', engine: 'vision', matched: true, templateCode: 'SBZSJ-02', confidence: 0.9,
-          fields: { 设备名称: '泵', 设备编码: 'P-901' }, rows: [], fieldConfidence: { 设备名称: 0.4 },
-          rowConfidences: [], lowConfidenceThreshold: 0.8, lowConfidenceFields: [{ field: '设备名称' }],
-          unevaluatedFields: [{ field: '设备编码' }], missingRequired: [],
-        });
+        await json(requestId, details[901]);
       } else if (request.method === 'GET' && url.pathname === '/api/ledger/attachments') {
         await json(requestId, []);
       } else if (request.method === 'GET' && url.pathname === '/api/ledger/batches') {
@@ -241,6 +242,7 @@ test('识别字段人工核对、确认 envelope、历史快照与上传待核�
     await cdp.send('Page.navigate', { url: origin });
     await waitFor(async () => (await bodyText()).includes('设备智能中枢'), '应用渲染');
     await clickText(cdp, '.ant-menu-item, .ant-menu-title-content', '识别与抽取');
+    await waitFor(() => evaluate(cdp, `document.querySelector('.ant-tabs-tab-active')?.textContent.includes('台账解析')`), '直接访问默认台账解析');
     await clickText(cdp, '.ant-tabs-tab', '智能识别（图片/PDF/Word）');
     await waitFor(async () => (await bodyText()).includes('识别历史（5）'), '识别历史');
 
@@ -358,6 +360,13 @@ test('识别字段人工核对、确认 envelope、历史快照与上传待核�
     assert.equal(text.includes('当前批次 #1701'), false, '不得通过 onUploaded 选择虚构批次');
     await clickText(cdp, 'button', '去核对');
     await waitFor(() => evaluate(cdp, `document.querySelector('.page-title')?.textContent === '识别与抽取'`), '去核对跳转');
+    await waitFor(() => evaluate(cdp, `document.querySelector('.ant-tabs-tab-active')?.textContent.includes('智能识别（图片/PDF/Word）')
+      && [...document.querySelectorAll('.ant-card-head-title')].some((el) => el.textContent.includes('识别结果：pending.png'))
+      && [...document.querySelectorAll('input')].some((el) => el.getAttribute('aria-label') === '识别字段 设备名称' && el.value === '泵')`),
+    '去核对必须激活智能识别并打开上传记录详情');
+    assert.equal(await evaluate(cdp, `document.querySelector('.ant-tabs-tab-active')?.textContent.trim()`), '智能识别（图片/PDF/Word）');
+    assert.equal(await evaluate(cdp, `[...document.querySelectorAll('.ant-card-head-title')].some((el) => el.textContent.trim() === '识别结果：pending.png')`), true);
+    assert.equal(requests.filter((r) => r.method === 'GET' && r.path === '/api/ledger/recognitions/901').length, 1, '聚焦记录只应自动打开一次');
     assert.deepEqual(confirmations.map((item) => item.id), [101, 102, 105], '只允许三次人工确认写请求');
   } finally {
     if (cdp) cdp.close();

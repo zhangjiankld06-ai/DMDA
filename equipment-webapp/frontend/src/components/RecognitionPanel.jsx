@@ -119,7 +119,7 @@ function ReviewSnapshot({ review }) {
 }
 
 /** 智能识别：图片/PDF 使用视觉模型；Word 正文/表格使用文本模型，再匹配模板。 */
-export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) {
+export default function RecognitionPanel({ onBatchCreated, onTemplateCreated, focusRecognitionId, onFocusRecognitionConsumed }) {
   const [attachments, setAttachments] = useState([]);
   const [recognitions, setRecognitions] = useState([]);
   const [loadingId, setLoadingId] = useState(null);
@@ -171,6 +171,12 @@ export default function RecognitionPanel({ onBatchCreated, onTemplateCreated }) 
       message.error('加载失败：' + e.message);
     }
   };
+
+  useEffect(() => {
+    if (focusRecognitionId === null || focusRecognitionId === undefined) return;
+    openRecognition(focusRecognitionId);
+    if (onFocusRecognitionConsumed) onFocusRecognitionConsumed();
+  }, [focusRecognitionId]);
 
   const doConfirm = async () => {
     if (!result) return;

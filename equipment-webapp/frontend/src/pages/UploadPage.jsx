@@ -487,7 +487,7 @@ export default function UploadPage({ open = true, onBusyChange, onUploaded, onGo
                 {
                   title: '操作', key: 'reviewAction', width: 90,
                   render: (_, r) => (r.pendingReview && onGo
-                    ? <Button size="small" type="link" onClick={() => onGo('extract')}>去核对</Button>
+                    ? <Button size="small" type="link" onClick={() => onGo('extract', r.recognitionId)}>去核对</Button>
                     : '-'),
                 },
               ]}

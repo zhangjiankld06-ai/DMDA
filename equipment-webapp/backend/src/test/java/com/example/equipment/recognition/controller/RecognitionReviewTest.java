@@ -170,6 +170,76 @@ class RecognitionReviewTest {
     }
 
     @Test
+    void middleEmptyRowIsRejectedWithoutCompactingAuditIndexes() throws Exception {
+        RecognitionResult result = new RecognitionResult();
+        result.setId(11L);
+        result.setTemplateCode("SBZSJ-02");
+        result.setStatus("pending");
+        result.setFieldsJson("""
+                [{"设备名称":"原油泵","设备编码":"P-101"},
+                 {"设备名称":"中间泵","设备编码":"P-102"},
+                 {"设备名称":"备用泵","设备编码":"P-103"}]
+                """);
+        result.setFieldConfidenceJson("""
+                [{"设备名称":0.95,"设备编码":0.94},
+                 {"设备名称":0.93,"设备编码":0.92},
+                 {"设备名称":0.91,"设备编码":0.90}]
+                """);
+        when(recRepo.findByIdForUpdate(11L)).thenReturn(Optional.of(result));
+        when(batchRepo.save(any(ImportBatch.class))).thenAnswer(inv -> {
+            ImportBatch batch = inv.getArgument(0);
+            batch.setId(711L);
+            return batch;
+        });
+
+        mvc().perform(post("/api/ledger/recognitions/11/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"rows":[{"设备名称":"原油泵","设备编码":"P-101"},
+                                         {},
+                                         {"设备名称":"备用泵","设备编码":"P-103"}]}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("空")));
+
+        verify(batchRepo, never()).save(any());
+        verifyNoInteractions(rowRepo);
+        verify(recRepo, never()).save(any());
+    }
+
+    @Test
+    void deletingSubmittedRowIsRejectedToPreserveOriginalRowIndexes() throws Exception {
+        RecognitionResult result = new RecognitionResult();
+        result.setId(12L);
+        result.setTemplateCode("SBZSJ-02");
+        result.setStatus("pending");
+        result.setFieldsJson("""
+                [{"设备名称":"原油泵","设备编码":"P-101"},
+                 {"设备名称":"备用泵","设备编码":"P-102"}]
+                """);
+        result.setFieldConfidenceJson("""
+                [{"设备名称":0.95,"设备编码":0.94},
+                 {"设备名称":0.93,"设备编码":0.92}]
+                """);
+        when(recRepo.findByIdForUpdate(12L)).thenReturn(Optional.of(result));
+        when(batchRepo.save(any(ImportBatch.class))).thenAnswer(inv -> {
+            ImportBatch batch = inv.getArgument(0);
+            batch.setId(712L);
+            return batch;
+        });
+
+        mvc().perform(post("/api/ledger/recognitions/12/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rows\":[{\"设备名称\":\"原油泵\",\"设备编码\":\"P-101\"}]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("行数")));
+
+        verify(batchRepo, never()).save(any());
+        verifyNoInteractions(rowRepo);
+        verify(recRepo, never()).save(any());
+    }
+
+    @Test
     void highConfidenceLegacyMapStillConfirmsAndCreatesReview() throws Exception {
         RecognitionResult result = single("{\"设备名称\":0.95,\"设备编码\":0.94,\"安装位置\":0.93}");
         when(recRepo.findByIdForUpdate(5L)).thenReturn(Optional.of(result));

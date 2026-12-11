@@ -4,12 +4,17 @@ import { fetchBatches, fetchBatch, fetchRows, fetchRulePack } from '../api';
 import RecognitionPanel from '../components/RecognitionPanel';
 
 /** 识别与抽取：展示批次解析结果与字段命中情况 */
-export default function ExtractPage({ batchId, onSelectBatch, onGo }) {
+export default function ExtractPage({ batchId, onSelectBatch, onGo, focusRecognitionId, onFocusRecognitionConsumed }) {
+  const [activeTab, setActiveTab] = useState('parse');
   const [batches, setBatches] = useState([]);
   const [batch, setBatch] = useState(null);
   const [headers, setHeaders] = useState([]);
   const [pack, setPack] = useState(null);
   const [sample, setSample] = useState([]);
+
+  useEffect(() => {
+    if (focusRecognitionId !== null && focusRecognitionId !== undefined) setActiveTab('ai');
+  }, [focusRecognitionId]);
 
   useEffect(() => {
     fetchBatches().then((r) => {
@@ -171,12 +176,20 @@ export default function ExtractPage({ batchId, onSelectBatch, onGo }) {
 
   return (
     <Tabs
+      activeKey={activeTab}
+      onChange={setActiveTab}
       items={[
         { key: 'parse', label: '台账解析', children: parseContent },
         {
           key: 'ai',
           label: '智能识别（图片/PDF/Word）',
-          children: <RecognitionPanel onBatchCreated={onSelectBatch} />,
+          children: (
+            <RecognitionPanel
+              onBatchCreated={onSelectBatch}
+              focusRecognitionId={focusRecognitionId}
+              onFocusRecognitionConsumed={onFocusRecognitionConsumed}
+            />
+          ),
         },
       ]}
     />

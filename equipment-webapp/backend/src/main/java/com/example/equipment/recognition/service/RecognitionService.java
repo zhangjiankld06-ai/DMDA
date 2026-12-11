@@ -258,7 +258,12 @@ public class RecognitionService {
         List<Map<String, String>> rowsList = new ArrayList<>();
         if (multiRow) {
             Object submittedRows = envelope && body.containsKey("rows") ? body.get("rows") : originalRows;
-            rowsList.addAll(normalizeRows(submittedRows));
+            List<Map<String, String>> normalizedRows = normalizeRows(submittedRows);
+            if (normalizedRows.size() != originalRows.size()) {
+                throw new IllegalArgumentException("提交行数必须等于原识别行数 " + originalRows.size()
+                        + "，禁止增删行破坏 rowIndex 对齐");
+            }
+            rowsList.addAll(normalizedRows);
         } else {
             Map<String, String> single = new LinkedHashMap<>();
             if (envelope && body.containsKey("fields")) {
@@ -556,9 +561,12 @@ public class RecognitionService {
     private List<Map<String, String>> normalizeRows(Object value) {
         if (!(value instanceof List<?> list)) throw new IllegalArgumentException("rows 必须是数组");
         List<Map<String, String>> rows = new ArrayList<>();
-        for (Object item : list) {
-            Map<String, String> row = normalizeMap(item, "rows 中的每一行");
-            if (!row.isEmpty()) rows.add(row);
+        for (int i = 0; i < list.size(); i++) {
+            Map<String, String> row = normalizeMap(list.get(i), "rows 中的每一行");
+            if (row.isEmpty() || row.values().stream().allMatch(String::isBlank)) {
+                throw new IllegalArgumentException("rows 第 " + (i + 1) + " 行不能为空");
+            }
+            rows.add(row);
         }
         return rows;
     }

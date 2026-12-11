@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:recognition": "npm run build -- --emptyOutDir=false && node --test tests/recognition-review.cdp.test.mjs tests/word-upload.cdp.test.mjs"
   },
   "dependencies": {
     "antd": "^5.21.0",
