@@ -341,7 +341,7 @@ CREATE TABLE IF NOT EXISTS recognition_result (
   confidence DECIMAL(10,4) COMMENT '模板匹配置信度，不表示字段置信度',
   fields_json TEXT COMMENT '识别字段对象或多行数组',
   field_confidence_json TEXT COMMENT '逐字段置信度，与fields_json对象/数组结构对齐',
-  review_json TEXT COMMENT '人工核对原值、最终值、差异、确认人与时间快照',
+  review_json MEDIUMTEXT COMMENT '人工核对原值、最终值、差异、确认人与时间快照',
   proposal_json TEXT,
   reason VARCHAR(1000),
   status VARCHAR(32) COMMENT 'pending/confirmed/created/rejected/failed',

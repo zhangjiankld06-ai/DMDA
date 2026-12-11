@@ -43,7 +43,7 @@ public class RecognitionResult {
     private String fieldConfidenceJson;
 
     /** 人工核对前后的值、差异、确认人与时间快照。 */
-    @Column(name = "review_json", columnDefinition = "TEXT")
+    @Column(name = "review_json", columnDefinition = "MEDIUMTEXT")
     private String reviewJson;
 
     @Column(name = "proposal_json", columnDefinition = "TEXT")

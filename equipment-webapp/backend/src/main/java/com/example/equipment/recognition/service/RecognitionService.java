@@ -61,6 +61,7 @@ public class RecognitionService {
 
     /** 匹配阈值：低于该置信度视为"没匹配上"，要求给出模板建议 */
     private static final double MATCH_THRESHOLD = 0.75;
+    private static final Set<String> CONFIRM_RESERVED_KEYS = Set.of("fields", "rows", "lowConfidenceAcknowledged");
 
     /** 字段置信度阈值与模板匹配置信度相互独立。 */
     @Value("${recognition.low-confidence-threshold:0.80}")
@@ -145,14 +146,8 @@ public class RecognitionService {
             r.setCreatedAt(LocalDateTime.now());
 
             boolean matched = Boolean.TRUE.equals(parsed.get("matched"));
-            double conf = 0;
-            Object confObj = parsed.get("confidence");
-            if (confObj != null) {
-                try {
-                    conf = Double.parseDouble(String.valueOf(confObj));
-                } catch (Exception ignored) {
-                }
-            }
+            Double templateConfidence = validConfidence(parsed.get("confidence"));
+            double conf = templateConfidence == null ? 0 : templateConfidence;
             // 置信度低于阈值 → 视为没匹配上，要求给出模板建议
             if (matched && conf < MATCH_THRESHOLD) {
                 matched = false;
@@ -170,7 +165,7 @@ public class RecognitionService {
             r.setMatched(matched ? 1 : 0);
             r.setTemplateCode(matched && parsed.get("templateCode") != null
                     ? String.valueOf(parsed.get("templateCode")) : null);
-            if (conf > 0) r.setConfidence(BigDecimal.valueOf(conf));
+            if (templateConfidence != null) r.setConfidence(BigDecimal.valueOf(templateConfidence));
             r.setReason(truncate(parsed.get("reason") == null ? null : String.valueOf(parsed.get("reason")), 1000));
             Object fields = parsed.get("fields");
             // 表格类资料：模型会把全部行放进 rows（数组）；铭牌类单条记录只有 fields 对象
@@ -227,8 +222,17 @@ public class RecognitionService {
      */
     @Transactional
     public Map<String, Object> confirmAsBatch(Long id, Map<String, Object> body) throws Exception {
-        RecognitionResult r = recRepo.findById(id)
+        RecognitionResult r = recRepo.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("识别结果不存在：" + id));
+        if ("confirmed".equals(r.getStatus())) {
+            if (r.getBatchId() == null) {
+                throw new IllegalStateException("识别结果状态冲突：已确认但缺少 batchId");
+            }
+            return existingConfirmation(r);
+        }
+        if (r.getBatchId() != null) {
+            throw new IllegalStateException("识别结果状态冲突：未确认记录却已有 batchId");
+        }
         if (r.getTemplateCode() == null) {
             throw new IllegalArgumentException("该识别结果没有匹配到模板，请先采用建议模板创建模板");
         }
@@ -239,9 +243,11 @@ public class RecognitionService {
         Map<?, ?> originalFields = !multiRow && originalData instanceof Map<?, ?> map
                 ? map : Collections.emptyMap();
         List<?> originalRows = multiRow ? (List<?>) originalData : Collections.emptyList();
+        boolean envelope = isConfirmEnvelope(body);
+        if (envelope) validateConfirmEnvelope(body, multiRow);
         Object storedConfidence = readStoredConfidence(r);
         FieldConfidenceView confidence = assessFieldConfidence(originalData, storedConfidence, multiRow);
-        boolean acknowledged = body != null && Boolean.TRUE.equals(body.get("lowConfidenceAcknowledged"));
+        boolean acknowledged = envelope && Boolean.TRUE.equals(body.get("lowConfidenceAcknowledged"));
         if ((!confidence.lowConfidenceFields.isEmpty() || !confidence.unevaluatedFields.isEmpty())
                 && !acknowledged) {
             throw new IllegalArgumentException("存在低置信度或未知字段（低置信度 "
@@ -249,8 +255,6 @@ public class RecognitionService {
                     + " 个），请逐项核对并显式设置 lowConfidenceAcknowledged=true");
         }
 
-        boolean envelope = body != null && (body.containsKey("lowConfidenceAcknowledged")
-                || body.get("fields") instanceof Map<?, ?> || body.get("rows") instanceof List<?>);
         List<Map<String, String>> rowsList = new ArrayList<>();
         if (multiRow) {
             Object submittedRows = envelope && body.containsKey("rows") ? body.get("rows") : originalRows;
@@ -271,7 +275,7 @@ public class RecognitionService {
             }
             rowsList.add(single);
         }
-        if (rowsList.isEmpty()) {
+        if (rowsList.isEmpty() || rowsList.stream().allMatch(Map::isEmpty)) {
             throw new IllegalArgumentException("识别结果里没有可用数据");
         }
 
@@ -317,6 +321,7 @@ public class RecognitionService {
         res.put("templateCode", r.getTemplateCode());
         res.put("totalRows", rowsList.size());
         res.put("fieldCount", rowsList.get(0).size());
+        res.put("idempotent", false);
         return res;
     }
 
@@ -482,6 +487,61 @@ public class RecognitionService {
     }
 
     // ==================== 内部 ====================
+
+    private Map<String, Object> existingConfirmation(RecognitionResult result) throws Exception {
+        ImportBatch batch = batchRepo.findById(result.getBatchId())
+                .orElseThrow(() -> new IllegalStateException("识别结果状态冲突：已确认批次不存在"));
+        if (batch.getTotalRows() == null) {
+            throw new IllegalStateException("识别结果状态冲突：既有批次缺少行数");
+        }
+        int fieldCount = 0;
+        if (batch.getHeadersJson() != null && !batch.getHeadersJson().isBlank()) {
+            try {
+                fieldCount = mapper.readValue(batch.getHeadersJson(), List.class).size();
+            } catch (Exception invalidHeaders) {
+                throw new IllegalStateException("识别结果状态冲突：既有批次表头无效", invalidHeaders);
+            }
+        }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("batchId", batch.getId());
+        response.put("batchNo", batch.getBatchNo());
+        response.put("templateCode", result.getTemplateCode());
+        response.put("totalRows", batch.getTotalRows());
+        response.put("fieldCount", fieldCount);
+        response.put("idempotent", true);
+        return response;
+    }
+
+    private boolean isConfirmEnvelope(Map<String, Object> body) {
+        return body != null && CONFIRM_RESERVED_KEYS.stream().anyMatch(body::containsKey);
+    }
+
+    private void validateConfirmEnvelope(Map<String, Object> body, boolean multiRow) {
+        for (String key : body.keySet()) {
+            if (!CONFIRM_RESERVED_KEYS.contains(key)) {
+                throw new IllegalArgumentException("确认请求包含未知键或混合平铺字段：" + key);
+            }
+        }
+        if (body.containsKey("fields") && body.containsKey("rows")) {
+            throw new IllegalArgumentException("fields 和 rows 互斥，不能同时提交");
+        }
+        if (body.containsKey("fields") && !(body.get("fields") instanceof Map<?, ?>)) {
+            throw new IllegalArgumentException("fields 必须是对象");
+        }
+        if (body.containsKey("rows") && !(body.get("rows") instanceof List<?>)) {
+            throw new IllegalArgumentException("rows 必须是数组");
+        }
+        if (body.containsKey("lowConfidenceAcknowledged")
+                && !(body.get("lowConfidenceAcknowledged") instanceof Boolean)) {
+            throw new IllegalArgumentException("lowConfidenceAcknowledged 必须是 Boolean");
+        }
+        if (multiRow && body.containsKey("fields")) {
+            throw new IllegalArgumentException("多行识别结果必须使用 rows 提交");
+        }
+        if (!multiRow && body.containsKey("rows")) {
+            throw new IllegalArgumentException("单行识别结果必须使用 fields 提交");
+        }
+    }
 
     private Object readStoredConfidence(RecognitionResult result) {
         if (result.getFieldConfidenceJson() == null || result.getFieldConfidenceJson().isBlank()) return null;

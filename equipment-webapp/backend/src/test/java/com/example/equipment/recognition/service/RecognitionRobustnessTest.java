@@ -3,7 +3,6 @@ package com.example.equipment.recognition.service;
 import com.example.equipment.agent.DeepSeekClient;
 import com.example.equipment.attachment.entity.Attachment;
 import com.example.equipment.attachment.repository.AttachmentRepository;
-import com.example.equipment.ledger.entity.ImportBatch;
 import com.example.equipment.ledger.repository.ImportBatchRepository;
 import com.example.equipment.ledger.repository.StagingRowRepository;
 import com.example.equipment.platform.identity.PlatformIdentityProvider;
@@ -22,9 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,37 +44,6 @@ class RecognitionRobustnessTest {
 
     @TempDir
     Path tempDir;
-
-    @Test
-    void consecutiveConfirmationsGenerateUniqueMillisecondAndRandomBatchNumbers() throws Exception {
-        RecognitionResult result = new RecognitionResult();
-        result.setId(50L);
-        result.setFileName("ledger.png");
-        result.setTemplateCode("SBZSJ-02");
-        result.setStatus("pending");
-        result.setFieldsJson("{\"设备名称\":\"原油泵\"}");
-        result.setFieldConfidenceJson("{\"设备名称\":0.95}");
-        when(recRepo.findById(50L)).thenReturn(Optional.of(result));
-        List<String> generated = new ArrayList<>();
-        when(batchRepo.save(any(ImportBatch.class))).thenAnswer(inv -> {
-            ImportBatch batch = inv.getArgument(0);
-            generated.add(batch.getBatchNo());
-            batch.setId((long) generated.size());
-            return batch;
-        });
-        RecognitionService service = service();
-
-        for (int i = 0; i < 100; i++) {
-            service.confirmAsBatch(50L, Collections.emptyMap());
-        }
-
-        assertEquals(100, generated.size());
-        assertEquals(100, new HashSet<>(generated).size());
-        assertTrue(generated.stream().allMatch(no -> no.length() <= 32));
-        assertTrue(generated.stream().allMatch(no -> no.matches("REC-\\d{17}-[0-9a-f]{8}")));
-        assertEquals("confirmed", result.getStatus());
-        verify(recRepo, times(100)).save(result);
-    }
 
     @Test
     void overLimitWordDoesNotCallModelAndPersistsTruncatedFailureTrace() throws Exception {

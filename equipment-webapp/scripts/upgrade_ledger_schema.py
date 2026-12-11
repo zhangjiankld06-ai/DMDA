@@ -9,7 +9,7 @@ COLUMNS = {
         "TEXT NULL COMMENT '逐字段置信度，与fields_json对象/数组结构对齐' AFTER fields_json"
     ),
     "review_json": (
-        "TEXT NULL COMMENT '人工核对原值、最终值、差异、确认人与时间快照' "
+        "MEDIUMTEXT NULL COMMENT '人工核对原值、最终值、差异、确认人与时间快照' "
         "AFTER field_confidence_json"
     ),
 }
@@ -20,13 +20,18 @@ def upgrade_ledger_schema(connection):
     cursor = connection.cursor()
     try:
         cursor.execute(
-            "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+            "SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS "
             "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'recognition_result'"
         )
-        existing = {row[0] for row in cursor.fetchall()}
+        existing = {row[0]: str(row[1]).lower() for row in cursor.fetchall()}
         for name, definition in COLUMNS.items():
             if name not in existing:
                 cursor.execute(f"ALTER TABLE recognition_result ADD COLUMN {name} {definition}")
+        if existing.get("review_json") not in (None, "mediumtext"):
+            cursor.execute(
+                "ALTER TABLE recognition_result MODIFY COLUMN review_json "
+                "MEDIUMTEXT NULL COMMENT '人工核对原值、最终值、差异、确认人与时间快照'"
+            )
         connection.commit()
     except Exception:
         connection.rollback()
