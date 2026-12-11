@@ -1,0 +1,159 @@
+package com.example.equipment.integration.workorder.sim;
+
+import com.example.equipment.integration.workorder.IntegrationException;
+import com.example.equipment.integration.workorder.WorkOrderPort;
+import com.example.equipment.integration.workorder.dto.CreateWorkOrderRequest;
+import com.example.equipment.integration.workorder.dto.TransitionWorkOrderRequest;
+import com.example.equipment.integration.workorder.dto.WorkOrderQuery;
+import com.example.equipment.integration.workorder.dto.WorkOrderResult;
+import com.example.equipment.integration.workorder.dto.WorkOrderView;
+import com.example.equipment.workorder.model.StandardWorkOrderStatus;
+import com.example.equipment.workorder.model.WorkOrderCommandType;
+import com.example.equipment.workorder.service.WorkOrderStateMachine;
+
+import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static com.example.equipment.integration.workorder.IntegrationException.Code.CONFLICT;
+import static com.example.equipment.integration.workorder.IntegrationException.Code.NOT_FOUND;
+import static com.example.equipment.workorder.model.StandardWorkOrderStatus.ACCEPTED;
+import static com.example.equipment.workorder.model.StandardWorkOrderStatus.CLOSED;
+import static com.example.equipment.workorder.model.StandardWorkOrderStatus.COMPLETED;
+import static com.example.equipment.workorder.model.StandardWorkOrderStatus.CREATED;
+import static com.example.equipment.workorder.model.StandardWorkOrderStatus.IN_PROGRESS;
+import static com.example.equipment.workorder.model.WorkOrderCommandType.ACCEPT;
+import static com.example.equipment.workorder.model.WorkOrderCommandType.CLOSE;
+import static com.example.equipment.workorder.model.WorkOrderCommandType.COMPLETE;
+import static com.example.equipment.workorder.model.WorkOrderCommandType.PROGRESS;
+
+public class SimulatedWorkOrderAdapter implements WorkOrderPort {
+
+    private final Map<String, WorkOrderView> workOrders = new ConcurrentHashMap<>();
+    private final Map<String, WorkOrderResult> createResults = new ConcurrentHashMap<>();
+    private final AtomicLong sequence = new AtomicLong();
+    private final WorkOrderStateMachine stateMachine = new WorkOrderStateMachine();
+
+    @Override
+    public List<WorkOrderView> query(WorkOrderQuery criteria) {
+        return workOrders.values().stream()
+                .filter(view -> criteria.deviceExternalCode() == null
+                        || criteria.deviceExternalCode().equals(view.deviceExternalCode()))
+                .filter(view -> criteria.standardStatus() == null
+                        || criteria.standardStatus() == view.standardStatus())
+                .sorted(Comparator.comparing(WorkOrderView::externalWorkOrderId))
+                .toList();
+    }
+
+    @Override
+    public WorkOrderView get(String externalWorkOrderId) {
+        WorkOrderView view = workOrders.get(externalWorkOrderId);
+        if (view == null) {
+            throw notFound(externalWorkOrderId);
+        }
+        return view;
+    }
+
+    @Override
+    public WorkOrderResult create(CreateWorkOrderRequest request) {
+        return createResults.computeIfAbsent(request.commandId(), ignored -> createNew(request));
+    }
+
+    @Override
+    public WorkOrderResult accept(TransitionWorkOrderRequest request) {
+        return transition(ACCEPT, ACCEPTED, request);
+    }
+
+    @Override
+    public WorkOrderResult progress(TransitionWorkOrderRequest request) {
+        return transition(PROGRESS, IN_PROGRESS, request);
+    }
+
+    @Override
+    public WorkOrderResult complete(TransitionWorkOrderRequest request) {
+        return transition(COMPLETE, COMPLETED, request);
+    }
+
+    @Override
+    public WorkOrderResult close(TransitionWorkOrderRequest request) {
+        return transition(CLOSE, CLOSED, request);
+    }
+
+    private WorkOrderResult createNew(CreateWorkOrderRequest request) {
+        String externalWorkOrderId = String.format("SIM-%06d", sequence.incrementAndGet());
+        LocalDateTime observedAt = LocalDateTime.now();
+        WorkOrderView view = new WorkOrderView(
+                request.sourceSystem(),
+                externalWorkOrderId,
+                request.deviceExternalCode(),
+                request.title(),
+                request.description(),
+                request.workType(),
+                request.professional(),
+                request.plannedStart(),
+                request.plannedEnd(),
+                request.attachments(),
+                CREATED,
+                CREATED.name(),
+                observedAt);
+        workOrders.put(externalWorkOrderId, view);
+        return result(request.commandId(), view);
+    }
+
+    private WorkOrderResult transition(
+            WorkOrderCommandType type,
+            StandardWorkOrderStatus targetStatus,
+            TransitionWorkOrderRequest request) {
+        WorkOrderView updated = workOrders.compute(request.externalWorkOrderId(), (id, current) -> {
+            if (current == null) {
+                throw notFound(id);
+            }
+            if (!Objects.equals(current.remoteStatus(), request.expectedRemoteStatus())) {
+                throw new IntegrationException(CONFLICT,
+                        "Expected remote status " + request.expectedRemoteStatus()
+                                + " but observed " + current.remoteStatus());
+            }
+            try {
+                stateMachine.requireTransition(type, current.standardStatus());
+            } catch (IllegalStateException error) {
+                throw new IntegrationException(CONFLICT, error.getMessage());
+            }
+            return withStatus(current, targetStatus);
+        });
+        return result(request.commandId(), updated);
+    }
+
+    private static WorkOrderView withStatus(WorkOrderView current, StandardWorkOrderStatus targetStatus) {
+        return new WorkOrderView(
+                current.sourceSystem(),
+                current.externalWorkOrderId(),
+                current.deviceExternalCode(),
+                current.title(),
+                current.description(),
+                current.workType(),
+                current.professional(),
+                current.plannedStart(),
+                current.plannedEnd(),
+                current.attachments(),
+                targetStatus,
+                targetStatus.name(),
+                LocalDateTime.now());
+    }
+
+    private static WorkOrderResult result(String commandId, WorkOrderView view) {
+        return new WorkOrderResult(
+                commandId,
+                view.externalWorkOrderId(),
+                view.standardStatus(),
+                view.remoteStatus(),
+                view.observedAt());
+    }
+
+    private static IntegrationException notFound(String externalWorkOrderId) {
+        return new IntegrationException(NOT_FOUND, "Work order not found: " + externalWorkOrderId);
+    }
+}
