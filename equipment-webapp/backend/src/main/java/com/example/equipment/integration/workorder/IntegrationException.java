@@ -3,9 +3,14 @@ package com.example.equipment.integration.workorder;
 public class IntegrationException extends RuntimeException {
 
     public enum Code {
+        AUTH_EXPIRED,
+        PERMISSION_DENIED,
+        VALIDATION,
+        RATE_LIMIT,
         NOT_FOUND,
         CONFLICT,
-        TIMEOUT
+        TIMEOUT,
+        UNAVAILABLE
     }
 
     private final Code code;

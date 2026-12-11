@@ -1,6 +1,7 @@
 package com.example.equipment.integration.workorder.sim;
 
 import com.example.equipment.integration.workorder.IntegrationException;
+import com.example.equipment.integration.workorder.IntegrationTimeoutException;
 import com.example.equipment.integration.workorder.WorkOrderPort;
 import com.example.equipment.integration.workorder.dto.CreateWorkOrderRequest;
 import com.example.equipment.integration.workorder.dto.TransitionWorkOrderRequest;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.example.equipment.integration.workorder.IntegrationException.Code.CONFLICT;
 import static com.example.equipment.integration.workorder.IntegrationException.Code.NOT_FOUND;
@@ -34,12 +36,19 @@ import static com.example.equipment.workorder.model.WorkOrderCommandType.PROGRES
 public class SimulatedWorkOrderAdapter implements WorkOrderPort {
 
     private final Map<String, WorkOrderView> workOrders = new ConcurrentHashMap<>();
-    private final Map<String, WorkOrderResult> createResults = new ConcurrentHashMap<>();
+    private final Map<String, WorkOrderResult> commandResults = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
+    private final AtomicLong correlationSequence = new AtomicLong();
+    private final AtomicReference<IntegrationException.Code> nextFailure = new AtomicReference<>();
     private final WorkOrderStateMachine stateMachine = new WorkOrderStateMachine();
+
+    public void injectNextFailure(IntegrationException.Code code) {
+        nextFailure.set(Objects.requireNonNull(code));
+    }
 
     @Override
     public List<WorkOrderView> query(WorkOrderQuery criteria) {
+        failIfInjected();
         return workOrders.values().stream()
                 .filter(view -> criteria.deviceExternalCode() == null
                         || criteria.deviceExternalCode().equals(view.deviceExternalCode()))
@@ -51,6 +60,7 @@ public class SimulatedWorkOrderAdapter implements WorkOrderPort {
 
     @Override
     public WorkOrderView get(String externalWorkOrderId) {
+        failIfInjected();
         WorkOrderView view = workOrders.get(externalWorkOrderId);
         if (view == null) {
             throw notFound(externalWorkOrderId);
@@ -60,7 +70,7 @@ public class SimulatedWorkOrderAdapter implements WorkOrderPort {
 
     @Override
     public WorkOrderResult create(CreateWorkOrderRequest request) {
-        return createResults.computeIfAbsent(request.commandId(), ignored -> createNew(request));
+        return commandResults.computeIfAbsent(request.commandId(), ignored -> createNew(request));
     }
 
     @Override
@@ -84,6 +94,7 @@ public class SimulatedWorkOrderAdapter implements WorkOrderPort {
     }
 
     private WorkOrderResult createNew(CreateWorkOrderRequest request) {
+        failIfInjected();
         String externalWorkOrderId = String.format("SIM-%06d", sequence.incrementAndGet());
         LocalDateTime observedAt = LocalDateTime.now();
         WorkOrderView view = new WorkOrderView(
@@ -108,6 +119,15 @@ public class SimulatedWorkOrderAdapter implements WorkOrderPort {
             WorkOrderCommandType type,
             StandardWorkOrderStatus targetStatus,
             TransitionWorkOrderRequest request) {
+        return commandResults.computeIfAbsent(
+                request.commandId(), ignored -> transitionNew(type, targetStatus, request));
+    }
+
+    private WorkOrderResult transitionNew(
+            WorkOrderCommandType type,
+            StandardWorkOrderStatus targetStatus,
+            TransitionWorkOrderRequest request) {
+        failIfInjected();
         WorkOrderView updated = workOrders.compute(request.externalWorkOrderId(), (id, current) -> {
             if (current == null) {
                 throw notFound(id);
@@ -144,13 +164,25 @@ public class SimulatedWorkOrderAdapter implements WorkOrderPort {
                 LocalDateTime.now());
     }
 
-    private static WorkOrderResult result(String commandId, WorkOrderView view) {
+    private WorkOrderResult result(String commandId, WorkOrderView view) {
         return new WorkOrderResult(
                 commandId,
                 view.externalWorkOrderId(),
                 view.standardStatus(),
                 view.remoteStatus(),
-                view.observedAt());
+                view.observedAt(),
+                String.format("SIM-COR-%06d", correlationSequence.incrementAndGet()));
+    }
+
+    private void failIfInjected() {
+        IntegrationException.Code code = nextFailure.getAndSet(null);
+        if (code == null) {
+            return;
+        }
+        if (code == IntegrationException.Code.TIMEOUT) {
+            throw new IntegrationTimeoutException("Simulated timeout");
+        }
+        throw new IntegrationException(code, "Simulated failure: " + code);
     }
 
     private static IntegrationException notFound(String externalWorkOrderId) {

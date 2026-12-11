@@ -150,7 +150,7 @@ git commit -m "feat: 增加工单命令与状态镜像"
 
 **Interfaces:**
 - Produces: `query/get/create/accept/progress/complete/close`。
-- `WorkOrderResult(commandId, externalWorkOrderId, standardStatus, remoteStatus, observedAt)`。
+- `WorkOrderResult(commandId, externalWorkOrderId, standardStatus, remoteStatus, observedAt, correlationId)`。
 
 - [ ] **Step 1: 写模拟全流程失败测试**
 
@@ -164,7 +164,7 @@ assertEquals(CLOSED, closed.standardStatus());
 assertEquals("SIM-000001", created.externalWorkOrderId());
 ```
 
-另测：非法状态抛 `IntegrationException(CONFLICT)`；同一 `commandId` 重复创建返回第一次结果，不增加工单数；模拟适配器不发起 HTTP。
+另测：非法状态抛 `IntegrationException(CONFLICT)`；所有写命令按 `commandId` 全局幂等，顺序及并发重放均返回首次结果且不改变状态、`observedAt` 或 `correlationId`；一次性故障注入覆盖登录失效、权限不足、限流和超时；模拟适配器不发起 HTTP。
 
 - [ ] **Step 2: 运行并确认失败**
 
@@ -173,7 +173,7 @@ Expected: 端口与实现不存在。
 
 - [ ] **Step 3: 实现端口和模拟器**
 
-`WorkOrderPort` 只暴露标准 DTO，不暴露目标 URL。模拟器使用 `ConcurrentHashMap`、`AtomicLong` 和 `WorkOrderStateMachine`；ID 为 `SIM-%06d`。`query` 支持设备编码和标准状态过滤，`get` 不存在时抛 `NOT_FOUND`。
+`WorkOrderPort` 只暴露标准 DTO，不暴露目标 URL。模拟器使用 `ConcurrentHashMap`、`AtomicLong` 和 `WorkOrderStateMachine`；ID 为 `SIM-%06d`，关联号为非空稳定值。`query` 支持设备编码和标准状态过滤，`get` 不存在时抛 `NOT_FOUND`。标准错误码包含 `AUTH_EXPIRED/PERMISSION_DENIED/VALIDATION/RATE_LIMIT/NOT_FOUND/CONFLICT/TIMEOUT/UNAVAILABLE`；模拟器具体类提供一次性故障注入，超时抛 `IntegrationTimeoutException`。
 
 - [ ] **Step 4: 运行测试并提交**
 

@@ -117,6 +117,8 @@
 }
 ```
 
+`correlationId` 为每次成功命令生成的非空关联号；同一 `commandId` 重放必须返回首次结果，并保持原 `observedAt` 和 `correlationId` 不变。
+
 原始目标响应仅在受控快照中保存，并脱敏认证信息。
 
 ## 7. 适配器接口
@@ -170,6 +172,10 @@ EXECUTING → SUCCEEDED
 ## 9. 超时、失败与恢复
 
 外部写入结果分成功、明确失败、结果未知三类。
+
+标准错误分类为 `AUTH_EXPIRED/PERMISSION_DENIED/VALIDATION/RATE_LIMIT/NOT_FOUND/CONFLICT/TIMEOUT/UNAVAILABLE`。其中 `TIMEOUT` 必须由 `IntegrationTimeoutException` 表达，其余分类使用 `IntegrationException`。
+
+模拟器只在具体实现类上提供受控的一次性故障注入，用于自动化测试；该能力不进入 `WorkOrderPort`、Agent 工具或 HTTP 入口。
 
 - 网络超时、连接中断等可能已执行的情况标记 `UNKNOWN`，不得自动重试写操作。
 - `UNKNOWN` 先按命令号、设备编码、创建时间和标题核查目标平台。

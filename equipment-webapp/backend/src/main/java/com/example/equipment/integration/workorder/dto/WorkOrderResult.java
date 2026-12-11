@@ -9,5 +9,6 @@ public record WorkOrderResult(
         String externalWorkOrderId,
         StandardWorkOrderStatus standardStatus,
         String remoteStatus,
-        LocalDateTime observedAt) {
+        LocalDateTime observedAt,
+        String correlationId) {
 }
