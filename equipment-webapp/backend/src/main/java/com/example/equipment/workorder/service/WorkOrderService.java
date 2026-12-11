@@ -51,10 +51,10 @@ import static com.example.equipment.workorder.model.WorkOrderCommandType.CREATE;
 public class WorkOrderService {
 
     private static final Set<String> CREATE_FIELDS = Set.of(
-            "commandId", "deviceExternalCode", "title", "description", "workType", "professional",
+            "commandId", "agentActionId", "deviceExternalCode", "title", "description", "workType", "professional",
             "plannedStart", "plannedEnd", "attachments");
     private static final Set<String> TRANSITION_FIELDS = Set.of(
-            "commandId", "externalWorkOrderId", "expectedRemoteStatus", "parameters");
+            "commandId", "agentActionId", "externalWorkOrderId", "expectedRemoteStatus", "parameters");
     private static final Set<String> QUERY_FIELDS = Set.of("deviceExternalCode", "standardStatus");
     private static final Map<WorkOrderCommandType, String> PERMISSIONS = Map.of(
             CREATE, "WORK_ORDER_CREATE",
@@ -432,6 +432,9 @@ public class WorkOrderService {
         PlatformUser operator = accessService.requireAuthenticated();
         WorkOrderCommand command = new WorkOrderCommand();
         command.setCommandId(commandId);
+        if (args.containsKey("agentActionId")) {
+            command.setAgentActionId(requiredString(args, "agentActionId", 36));
+        }
         command.setType(type);
         command.setOperatorId(operator.userId());
         command.setExternalWorkOrderId(externalWorkOrderId);

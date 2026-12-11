@@ -72,6 +72,7 @@ public class WorkOrderController {
         required(body, "sessionId");
         Map<String, Object> args = arguments(body.get("args"));
         if (spec.write()) {
+            args.remove("agentActionId");
             args.put("commandId", UUID.randomUUID().toString());
             AgentPendingAction pending = pendingActionService.createPending(
                     String.valueOf(body.get("sessionId")), spec, args);

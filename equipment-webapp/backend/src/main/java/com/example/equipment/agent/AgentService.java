@@ -490,6 +490,7 @@ public class AgentService {
             if (def == null) throw new IllegalArgumentException("未知智能体工具：" + name);
             if (spec.write() && !"SERVER_PROPOSAL".equals(spec.confirmationPolicy())) {
                 if (name.startsWith("work_order.")) {
+                    args.remove("agentActionId");
                     args.put("commandId", UUID.randomUUID().toString());
                 }
                 AgentPendingAction pending = pendingActionService.createPending(session.getSessionId(), spec, args);
@@ -534,6 +535,9 @@ public class AgentService {
         String result;
         try {
             Map<String, Object> args = pendingActionService.readArgs(action);
+            if (action.getToolName().startsWith("work_order.")) {
+                args.put("agentActionId", action.getId());
+            }
             auditService.audit("agent", action.getToolName() + ".confirm", "pending_action", actionId,
                     Map.of("status", "PENDING"), Map.of("status", "EXECUTING"), "CONFIRMED", null);
             ToolDef def = tools().get(action.getToolName());

@@ -119,6 +119,7 @@ class WorkOrderControllerTest {
         assertEquals("SERVER_PENDING_ACTION", spec.getValue().confirmationPolicy());
         assertNotEquals("browser-command-id", args.getValue().get("commandId"));
         assertDoesNotThrow(() -> UUID.fromString(String.valueOf(args.getValue().get("commandId"))));
+        assertFalse(args.getValue().containsKey("agentActionId"));
         verifyNoInteractions(workOrders);
     }
 
@@ -211,6 +212,7 @@ class WorkOrderControllerTest {
     private Map<String, Object> workOrderArgs(String tool) {
         Map<String, Object> args = new LinkedHashMap<>();
         args.put("commandId", "browser-command-id");
+        args.put("agentActionId", "browser-action-id");
         if (tool.endsWith(".create")) {
             args.put("deviceExternalCode", "P-101");
             args.put("title", "检修原油泵");

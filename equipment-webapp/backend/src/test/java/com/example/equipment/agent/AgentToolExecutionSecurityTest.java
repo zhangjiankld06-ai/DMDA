@@ -18,11 +18,14 @@ import com.example.equipment.platform.identity.PlatformIdentityProvider;
 import com.example.equipment.platform.identity.PlatformUser;
 import com.example.equipment.repository.EquipmentRepository;
 import com.example.equipment.workorder.model.StandardWorkOrderStatus;
+import com.example.equipment.workorder.model.WorkOrderCommandType;
 import com.example.equipment.workorder.service.WorkOrderService;
 import com.example.equipment.service.EquipmentService;
 import com.example.equipment.service.StatsService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -423,6 +426,7 @@ class AgentToolExecutionSecurityTest {
             @SuppressWarnings("unchecked")
             Map<String, Object> properties = (Map<String, Object>) spec.inputSchema().get("properties");
             assertFalse(properties.containsKey("commandId"), name + " 不能允许模型指定 commandId");
+            assertFalse(properties.containsKey("agentActionId"), name + " 不能暴露内部审批关联字段");
         });
         assertEquals(List.of(), AgentToolPolicy.of("work_order.query").inputSchema().get("required"));
         assertEquals(List.of("externalWorkOrderId"),
@@ -452,6 +456,7 @@ class AgentToolExecutionSecurityTest {
         schemas.forEach((name, schema) -> {
             assertEquals(false, schema.get("additionalProperties"), name);
             assertFalse(((Map<String, Object>) schema.get("properties")).containsKey("commandId"), name);
+            assertFalse(((Map<String, Object>) schema.get("properties")).containsKey("agentActionId"), name);
         });
         assertEquals(List.of(), schemas.get("work_order.query").get("required"));
         assertEquals(List.of("externalWorkOrderId"), schemas.get("work_order.sync").get("required"));
@@ -490,6 +495,7 @@ class AgentToolExecutionSecurityTest {
             Map<String, Object> storedArgs = (Map<String, Object>) stored.get("args");
             assertNotEquals("model-command-id", storedArgs.get("commandId"), name);
             assertDoesNotThrow(() -> UUID.fromString(String.valueOf(storedArgs.get("commandId"))), name);
+            assertFalse(storedArgs.containsKey("agentActionId"), name);
         }
 
         verifyNoInteractions(workOrderService);
@@ -520,13 +526,15 @@ class AgentToolExecutionSecurityTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> storedArgs = (Map<String, Object>) pending(created).get("args");
         String serverCommandId = String.valueOf(storedArgs.get("commandId"));
+        assertFalse(storedArgs.containsKey("agentActionId"));
         when(workOrderService.create(anyMap())).thenReturn(new WorkOrderResult(serverCommandId, "WO-1",
                 StandardWorkOrderStatus.CREATED, "REMOTE_CREATED", LocalDateTime.now(), "correlation-1"));
         clearInvocations(llm);
         Map<String, Object> body = new HashMap<>();
         body.put("sessionId", "work-order-confirm");
         body.put("actionId", actionId);
-        body.put("args", Map.of("commandId", "attacker-command", "title", "篡改标题"));
+        body.put("args", Map.of("commandId", "attacker-command", "agentActionId", "attacker-action",
+                "title", "篡改标题"));
 
         Map<String, Object> confirmed = new AgentController(service).confirmPendingAction(body);
 
@@ -534,8 +542,37 @@ class AgentToolExecutionSecurityTest {
         ArgumentCaptor<Map<String, Object>> args = ArgumentCaptor.forClass(Map.class);
         verify(workOrderService).create(args.capture());
         assertEquals(serverCommandId, args.getValue().get("commandId"));
+        assertEquals(actionId, args.getValue().get("agentActionId"));
         assertEquals("检修原油泵", args.getValue().get("title"));
         verify(llm, never()).chat(anyList(), anyList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"work_order.accept", "work_order.progress", "work_order.complete", "work_order.close"})
+    void everyTransitionConfirmationBindsTheClaimedPendingAction(String tool) throws Exception {
+        AgentService service = service(tool.endsWith(".close")
+                ? new PlatformUser("admin-01", "平台管理员", Set.of("PLATFORM_ADMIN")) : expert());
+        String sessionId = tool.substring(tool.lastIndexOf('.') + 1) + "-confirm";
+        Map<String, Object> created = invokeTool(service, sessionId, tool, workOrderArgs(tool), "流转工单");
+        String actionId = String.valueOf(pending(created).get("id"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> storedArgs = (Map<String, Object>) pending(created).get("args");
+        assertFalse(storedArgs.containsKey("agentActionId"));
+        WorkOrderCommandType expectedType = switch (tool) {
+            case "work_order.accept" -> WorkOrderCommandType.ACCEPT;
+            case "work_order.progress" -> WorkOrderCommandType.PROGRESS;
+            case "work_order.complete" -> WorkOrderCommandType.COMPLETE;
+            case "work_order.close" -> WorkOrderCommandType.CLOSE;
+            default -> throw new IllegalArgumentException("未知工单流转工具：" + tool);
+        };
+
+        Map<String, Object> confirmed = service.confirmPendingAction(sessionId, actionId);
+
+        assertEquals("SUCCESS", confirmed.get("status"));
+        ArgumentCaptor<Map<String, Object>> args = ArgumentCaptor.forClass(Map.class);
+        verify(workOrderService).transition(eq(expectedType), args.capture());
+        assertEquals(actionId, args.getValue().get("agentActionId"));
+        assertNotEquals("model-action-id", args.getValue().get("agentActionId"));
     }
 
     @Test
@@ -556,6 +593,7 @@ class AgentToolExecutionSecurityTest {
     private Map<String, Object> workOrderArgs(String name) {
         Map<String, Object> args = new LinkedHashMap<>();
         args.put("commandId", "model-command-id");
+        args.put("agentActionId", "model-action-id");
         if ("work_order.create".equals(name)) {
             args.put("deviceExternalCode", "P-101");
             args.put("title", "检修原油泵");

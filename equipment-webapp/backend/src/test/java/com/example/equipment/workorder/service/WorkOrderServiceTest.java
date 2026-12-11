@@ -119,7 +119,9 @@ class WorkOrderServiceTest {
         when(port.create(any())).thenReturn(writeResult);
         when(port.get(EXTERNAL_ID)).thenReturn(remote);
 
-        WorkOrderResult actual = service.create(createArgs());
+        Map<String, Object> args = createArgs();
+        args.put("agentActionId", "action-create");
+        WorkOrderResult actual = service.create(args);
 
         ArgumentCaptor<CreateWorkOrderRequest> request = ArgumentCaptor.forClass(CreateWorkOrderRequest.class);
         verify(port).create(request.capture());
@@ -135,6 +137,7 @@ class WorkOrderServiceTest {
         assertEquals("EXECUTING", claimed.getValue().getStatus());
         assertEquals(CREATE, claimed.getValue().getType());
         assertEquals("expert-01", claimed.getValue().getOperatorId());
+        assertEquals("action-create", claimed.getValue().getAgentActionId());
         assertTrue(claimed.getValue().getPayloadJson().contains("\"commandId\":\"cmd-1\""));
         verify(resultRecorder).recordSuccess(COMMAND_ID, actual, remote);
         verify(accessService).requirePermission("WORK_ORDER_CREATE");
@@ -157,10 +160,18 @@ class WorkOrderServiceTest {
         when(port.complete(any())).thenReturn(result("cmd-complete", COMPLETED, OBSERVED_AT));
         when(port.close(any())).thenReturn(result("cmd-close", CLOSED, OBSERVED_AT));
 
-        WorkOrderResult accepted = service.transition(ACCEPT, transitionArgs("cmd-accept", "REMOTE_CREATED"));
-        WorkOrderResult running = service.transition(PROGRESS, transitionArgs("cmd-progress", "REMOTE_ACCEPTED"));
-        WorkOrderResult completed = service.transition(COMPLETE, transitionArgs("cmd-complete", "REMOTE_IN_PROGRESS"));
-        WorkOrderResult closed = service.transition(CLOSE, transitionArgs("cmd-close", "REMOTE_COMPLETED"));
+        Map<String, Object> acceptArgs = transitionArgs("cmd-accept", "REMOTE_CREATED");
+        acceptArgs.put("agentActionId", "action-accept");
+        Map<String, Object> progressArgs = transitionArgs("cmd-progress", "REMOTE_ACCEPTED");
+        progressArgs.put("agentActionId", "action-progress");
+        Map<String, Object> completeArgs = transitionArgs("cmd-complete", "REMOTE_IN_PROGRESS");
+        completeArgs.put("agentActionId", "action-complete");
+        Map<String, Object> closeArgs = transitionArgs("cmd-close", "REMOTE_COMPLETED");
+        closeArgs.put("agentActionId", "action-close");
+        WorkOrderResult accepted = service.transition(ACCEPT, acceptArgs);
+        WorkOrderResult running = service.transition(PROGRESS, progressArgs);
+        WorkOrderResult completed = service.transition(COMPLETE, completeArgs);
+        WorkOrderResult closed = service.transition(CLOSE, closeArgs);
 
         assertEquals(ACCEPTED, accepted.standardStatus());
         assertEquals(IN_PROGRESS, running.standardStatus());
@@ -181,6 +192,10 @@ class WorkOrderServiceTest {
         verify(resultRecorder).recordObservation("cmd-progress", "REMOTE_ACCEPTED");
         verify(resultRecorder).recordObservation("cmd-complete", "REMOTE_IN_PROGRESS");
         verify(resultRecorder).recordObservation("cmd-close", "REMOTE_COMPLETED");
+        ArgumentCaptor<WorkOrderCommand> claimed = ArgumentCaptor.forClass(WorkOrderCommand.class);
+        verify(resultRecorder, times(4)).createExecuting(claimed.capture());
+        assertEquals(List.of("action-accept", "action-progress", "action-complete", "action-close"),
+                claimed.getAllValues().stream().map(WorkOrderCommand::getAgentActionId).toList());
         verify(resultRecorder, times(4)).recordSuccess(anyString(), any(), any());
     }
 
