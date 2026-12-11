@@ -11,6 +11,8 @@ import com.example.equipment.integration.workorder.dto.WorkOrderView;
 import com.example.equipment.workorder.model.StandardWorkOrderStatus;
 import com.example.equipment.workorder.model.WorkOrderCommandType;
 import com.example.equipment.workorder.service.WorkOrderStateMachine;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.Comparator;
@@ -33,6 +35,8 @@ import static com.example.equipment.workorder.model.WorkOrderCommandType.CLOSE;
 import static com.example.equipment.workorder.model.WorkOrderCommandType.COMPLETE;
 import static com.example.equipment.workorder.model.WorkOrderCommandType.PROGRESS;
 
+@Component
+@ConditionalOnProperty(name = "integration.workorder.mode", havingValue = "simulated", matchIfMissing = true)
 public class SimulatedWorkOrderAdapter implements WorkOrderPort {
 
     private final Map<String, WorkOrderView> workOrders = new ConcurrentHashMap<>();

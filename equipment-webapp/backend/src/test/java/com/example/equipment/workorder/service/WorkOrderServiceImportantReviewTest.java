@@ -119,6 +119,8 @@ class WorkOrderServiceImportantReviewTest {
             command.setId(1L);
             return command;
         });
+        when(recorder.recordSuccess(anyString(), any(), any()))
+                .thenAnswer(invocation -> invocation.getArgument(1));
     }
 
     @Test
@@ -177,8 +179,12 @@ class WorkOrderServiceImportantReviewTest {
             WorkOrderResult result = invocation.getArgument(1);
             stored.get().setStatus("SUCCEEDED");
             stored.get().setResultJson(json(result));
-            return null;
+            return result;
         }).when(recorder).recordSuccess(anyString(), any(), any());
+        doAnswer(invocation -> {
+            stored.get().setWriteAttempted(true);
+            return null;
+        }).when(recorder).markWriteAttempted(COMMAND_ID);
 
         IntegrationException conflict = assertThrows(IntegrationException.class,
                 () -> service.transition(ACCEPT, transitionArgs(ACCEPT, COMMAND_ID)));
@@ -604,6 +610,7 @@ class WorkOrderServiceImportantReviewTest {
         command.setExternalWorkOrderId(externalId);
         command.setPayloadJson(json(type == CREATE ? createArgs() : transitionArgs(type, COMMAND_ID)));
         command.setStatus(status);
+        command.setWriteAttempted(true);
         return command;
     }
 

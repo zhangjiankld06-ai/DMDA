@@ -58,6 +58,14 @@ public class WorkOrderResultRecorder {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markWriteAttempted(String commandId) {
+        WorkOrderCommand command = lockedCommand(commandId);
+        requireStatus(command, "EXECUTING");
+        command.setWriteAttempted(true);
+        commandRepo.saveAndFlush(command);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordObservation(String commandId, String remoteStatus) {
         WorkOrderCommand command = lockedCommand(commandId);
         requireStatus(command, "EXECUTING");
@@ -66,9 +74,9 @@ public class WorkOrderResultRecorder {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void recordSuccess(String commandId, WorkOrderResult result, WorkOrderView view) {
+    public WorkOrderResult recordSuccess(String commandId, WorkOrderResult result, WorkOrderView view) {
         WorkOrderCommand command = lockedCommand(commandId);
-        if ("SUCCEEDED".equals(command.getStatus())) return;
+        if ("SUCCEEDED".equals(command.getStatus())) return snapshotResult(command);
         requireStatus(command, RECOVERABLE_STATUSES);
         Map<String, Object> before = commandSnapshot(command);
         upsertMirror(view);
@@ -80,9 +88,14 @@ public class WorkOrderResultRecorder {
         command.setResultJson(toJson(result));
         command.setErrorCode(null);
         command.setErrorMessage(null);
-        commandRepo.save(command);
-        auditService.audit("workorder", action(command), "work_order", result.externalWorkOrderId(),
-                WorkOrderAuditSanitizer.sanitize(before), WorkOrderAuditSanitizer.sanitize(result), "SUCCESS", null);
+        commandRepo.saveAndFlush(command);
+        WorkOrderCommand persisted = commandRepo.findByCommandId(commandId)
+                .orElseThrow(() -> new IllegalStateException("成功命令保存后无法重读：" + commandId));
+        WorkOrderResult persistedResult = snapshotResult(persisted);
+        auditService.audit("workorder", action(command), "work_order", persistedResult.externalWorkOrderId(),
+                WorkOrderAuditSanitizer.sanitize(before), WorkOrderAuditSanitizer.sanitize(persistedResult),
+                "SUCCESS", null);
+        return persistedResult;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -160,6 +173,17 @@ public class WorkOrderResultRecorder {
             mirror.setLastSyncedAt(view.observedAt());
             mirrorRepo.save(mirror);
             return true;
+        }
+    }
+
+    private WorkOrderResult snapshotResult(WorkOrderCommand command) {
+        if (command.getResultJson() == null || command.getResultJson().isBlank()) {
+            throw new IllegalStateException("成功命令缺少结果快照：" + command.getCommandId());
+        }
+        try {
+            return objectMapper.readValue(command.getResultJson(), WorkOrderResult.class);
+        } catch (JsonProcessingException error) {
+            throw new IllegalStateException("成功命令结果快照无法读取：" + command.getCommandId(), error);
         }
     }
 

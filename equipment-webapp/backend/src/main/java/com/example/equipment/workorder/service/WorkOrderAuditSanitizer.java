@@ -62,9 +62,10 @@ final class WorkOrderAuditSanitizer {
 
     static String sanitizeMessage(String message) {
         if (message == null || message.isBlank()) return "未知外部错误";
-        String sanitized = message.replaceAll(
-                "(?i)(authorization|cookie|token|password|secret)\\s*[:=]\\s*[^,;\\s]+", "$1=[REDACTED]");
-        return sanitized.length() <= 4000 ? sanitized : sanitized.substring(0, 4000);
+        if (message.matches("(?is).*(authorization|bearer|token|password|secret|cookie|api[-_]?key|access[-_]?key).*")) {
+            return "[REDACTED SENSITIVE MESSAGE]";
+        }
+        return message.length() <= 4000 ? message : message.substring(0, 4000);
     }
 
     private static boolean isSensitive(String key) {

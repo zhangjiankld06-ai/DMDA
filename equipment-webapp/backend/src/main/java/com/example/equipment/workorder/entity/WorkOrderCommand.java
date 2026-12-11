@@ -49,6 +49,9 @@ public class WorkOrderCommand {
     @Column(name = "result_json", columnDefinition = "MEDIUMTEXT")
     private String resultJson;
 
+    @Column(name = "write_attempted", nullable = false)
+    private Boolean writeAttempted = false;
+
     @Column(name = "status", nullable = false, length = 32)
     private String status = "EXECUTING";
 

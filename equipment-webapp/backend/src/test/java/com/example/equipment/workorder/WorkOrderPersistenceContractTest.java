@@ -61,6 +61,7 @@ class WorkOrderPersistenceContractTest {
                 Map.entry("externalWorkOrderId", "external_work_order_id"),
                 Map.entry("payloadJson", "payload_json"),
                 Map.entry("resultJson", "result_json"),
+                Map.entry("writeAttempted", "write_attempted"),
                 Map.entry("status", "status"),
                 Map.entry("remoteStatusBefore", "remote_status_before"),
                 Map.entry("remoteStatusAfter", "remote_status_after"),
@@ -145,6 +146,7 @@ class WorkOrderPersistenceContractTest {
         assertTrue(canonical(command).contains("UNIQUE KEY uk_work_order_command (command_id)"));
         assertTrue(canonical(command).contains("payload_json MEDIUMTEXT"));
         assertTrue(canonical(command).contains("result_json MEDIUMTEXT"));
+        assertTrue(canonical(command).contains("write_attempted BOOLEAN NOT NULL DEFAULT FALSE"));
 
         String withoutComments = migration.replaceAll("(?m)^\\s*--.*$", "");
         assertFalse(Pattern.compile("\\b(DROP|DELETE|TRUNCATE|ALTER)\\b", Pattern.CASE_INSENSITIVE)

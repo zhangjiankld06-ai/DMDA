@@ -108,6 +108,8 @@ class WorkOrderServiceTest {
             command.setId(100L);
             return command;
         });
+        when(resultRecorder.recordSuccess(anyString(), any(), any()))
+                .thenAnswer(invocation -> invocation.getArgument(1));
     }
 
     @Test

@@ -22,7 +22,11 @@ platform:
     display-name: 本地设备专家
     roles: EXPERT
 
+integration:
+  workorder:
+    mode: ${WORK_ORDER_INTEGRATION_MODE:simulated}
+
 workorder:
   source-system: ${WORK_ORDER_SOURCE_SYSTEM:SIMULATED}
   recovery:
-    enabled: ${WORK_ORDER_RECOVERY_ENABLED:false}
+    enabled: ${WORK_ORDER_RECOVERY_ENABLED:true}

@@ -95,7 +95,7 @@ public class WorkOrderService {
                             WorkOrderResultRecorder resultRecorder,
                             ObjectMapper objectMapper,
                             @Value("${workorder.source-system:SIMULATED}") String sourceSystem,
-                            @Value("${workorder.recovery.enabled:false}") boolean recoveryEnabled) {
+                            @Value("${workorder.recovery.enabled:true}") boolean recoveryEnabled) {
         this.port = port;
         this.commandRepo = commandRepo;
         this.mirrorRepo = mirrorRepo;
@@ -141,6 +141,12 @@ public class WorkOrderService {
         }
         WorkOrderCommand claimed = claim.command();
 
+        try {
+            resultRecorder.markWriteAttempted(claimed.getCommandId());
+        } catch (RuntimeException original) {
+            recordFailure(claimed, original, "FAILED");
+            throw original;
+        }
         WorkOrderResult written;
         try {
             written = port.create(request);
@@ -158,8 +164,7 @@ public class WorkOrderService {
             }
             requireTargetState(CREATE, remote);
             WorkOrderResult result = authoritativeResult(written, remote);
-            resultRecorder.recordSuccess(request.commandId(), result, remote);
-            return result;
+            return resultRecorder.recordSuccess(request.commandId(), result, remote);
         } catch (RuntimeException original) {
             recordPostWriteUnknown(claimed, written, original);
             throw original;
@@ -204,6 +209,12 @@ public class WorkOrderService {
             throw original;
         }
 
+        try {
+            resultRecorder.markWriteAttempted(claimed.getCommandId());
+        } catch (RuntimeException original) {
+            recordFailure(claimed, original, "FAILED");
+            throw original;
+        }
         WorkOrderResult written;
         try {
             written = executeTransition(type, request);
@@ -217,8 +228,7 @@ public class WorkOrderService {
             WorkOrderView remote = requireView(port.get(request.externalWorkOrderId()), request.externalWorkOrderId());
             requireTargetState(type, remote);
             WorkOrderResult result = authoritativeResult(written, remote);
-            resultRecorder.recordSuccess(request.commandId(), result, remote);
-            return result;
+            return resultRecorder.recordSuccess(request.commandId(), result, remote);
         } catch (RuntimeException original) {
             recordPostWriteUnknown(claimed, written, original);
             throw original;
@@ -291,35 +301,13 @@ public class WorkOrderService {
     }
 
     public Optional<WorkOrderResult> recover(String commandId) {
-        try {
-            if (commandId == null || commandId.isBlank()) throw new IllegalArgumentException("commandId 不能为空");
-            WorkOrderCommand found = commandRepo.findByCommandId(commandId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "工单命令不存在：" + commandId));
-            if ("SUCCEEDED".equals(found.getStatus())) return Optional.of(snapshotResult(found));
-            if (!UNRESOLVED_STATUSES.contains(found.getStatus())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "只有 EXECUTING/UNKNOWN 命令需要恢复");
-            }
-            WorkOrderCommand command = resultRecorder.lock(found.getId());
-            if ("SUCCEEDED".equals(command.getStatus())) return Optional.of(snapshotResult(command));
-            if (!UNRESOLVED_STATUSES.contains(command.getStatus())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "命令状态已变化，不能恢复：" + command.getStatus());
-            }
+        return recoverWithAudit(commandId, true);
+    }
 
-            WorkOrderView remote = findRemoteForRecovery(command);
-            if (remote == null) return Optional.empty();
-            if (command.getExternalWorkOrderId() != null && !command.getExternalWorkOrderId().isBlank()) {
-                requireView(remote, command.getExternalWorkOrderId());
-            }
-            requireTargetState(command.getType(), remote);
-            String correlationId = command.getCorrelationId() == null || command.getCorrelationId().isBlank()
-                    ? remote.correlationId() : command.getCorrelationId();
-            if (correlationId == null || correlationId.isBlank()) {
-                throw new IntegrationException(UNAVAILABLE, "恢复记录缺少外部关联号");
-            }
-            WorkOrderResult result = new WorkOrderResult(command.getCommandId(), remote.externalWorkOrderId(),
-                    remote.standardStatus(), remote.remoteStatus(), remote.observedAt(), correlationId);
-            resultRecorder.recordSuccess(command.getCommandId(), result, remote);
-            return Optional.of(result);
+    private Optional<WorkOrderResult> recoverWithAudit(String commandId, boolean explicit) {
+        try {
+            if (explicit) accessService.requirePermission("WORK_ORDER_READ");
+            return recoverInternal(commandId, explicit);
         } catch (RuntimeException original) {
             auditFailure(commandId, Map.of("commandId", commandId == null ? "" : commandId),
                     original, "work_order.recover");
@@ -327,13 +315,45 @@ public class WorkOrderService {
         }
     }
 
+    private Optional<WorkOrderResult> recoverInternal(String commandId, boolean explicit) {
+        if (commandId == null || commandId.isBlank()) throw new IllegalArgumentException("commandId 不能为空");
+        WorkOrderCommand found = commandRepo.findByCommandId(commandId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "工单命令不存在：" + commandId));
+        String expectedDevice = recoveryDevice(found);
+        if (explicit) {
+            if (expectedDevice == null) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无法确认首次命令设备范围，禁止恢复");
+            }
+            requireDeviceScope(expectedDevice);
+        }
+        if ("SUCCEEDED".equals(found.getStatus())) return Optional.of(snapshotResult(found));
+        if (!UNRESOLVED_STATUSES.contains(found.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "只有 EXECUTING/UNKNOWN 命令需要恢复");
+        }
+        WorkOrderCommand command = resultRecorder.lock(found.getId());
+        if ("SUCCEEDED".equals(command.getStatus())) return Optional.of(snapshotResult(command));
+        if (!UNRESOLVED_STATUSES.contains(command.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "命令状态已变化，不能恢复：" + command.getStatus());
+        }
+        if (!Boolean.TRUE.equals(command.getWriteAttempted())) return Optional.empty();
+
+        WorkOrderView remote = findRemoteForRecovery(command, expectedDevice);
+        if (remote == null || !recoveryAttributionMatches(command, remote, expectedDevice)) return Optional.empty();
+        requireTargetState(command.getType(), remote);
+        String correlationId = command.getCorrelationId() == null || command.getCorrelationId().isBlank()
+                ? remote.correlationId() : command.getCorrelationId();
+        WorkOrderResult result = new WorkOrderResult(command.getCommandId(), remote.externalWorkOrderId(),
+                remote.standardStatus(), remote.remoteStatus(), remote.observedAt(), correlationId);
+        return Optional.of(resultRecorder.recordSuccess(command.getCommandId(), result, remote));
+    }
+
     public List<WorkOrderResult> recoverUnresolved() {
         List<WorkOrderResult> recovered = new ArrayList<>();
         for (WorkOrderCommand command : commandRepo.findByStatusInOrderByCreatedAtAsc(UNRESOLVED_STATUSES)) {
             try {
-                recover(command.getCommandId()).ifPresent(recovered::add);
+                recoverWithAudit(command.getCommandId(), false).ifPresent(recovered::add);
             } catch (RuntimeException ignored) {
-                // 单条核查失败保持 EXECUTING/UNKNOWN，由 recover 留痕，继续扫描其他命令。
+                // 系统恢复只读核查：单条失败保持 EXECUTING/UNKNOWN，继续扫描其他命令。
             }
         }
         return List.copyOf(recovered);
@@ -344,25 +364,40 @@ public class WorkOrderService {
         if (recoveryEnabled) recoverUnresolved();
     }
 
-    private WorkOrderView findRemoteForRecovery(WorkOrderCommand command) {
+    private String recoveryDevice(WorkOrderCommand command) {
+        if (command.getType() == CREATE) return createRequest(readPayload(command)).deviceExternalCode();
+        if (command.getExternalWorkOrderId() == null || command.getExternalWorkOrderId().isBlank()) return null;
+        return mirrorRepo.findBySourceSystemAndExternalWorkOrderId(sourceSystem, command.getExternalWorkOrderId())
+                .map(WorkOrderMirror::getDeviceExternalCode).orElse(null);
+    }
+
+    private WorkOrderView findRemoteForRecovery(WorkOrderCommand command, String expectedDevice) {
+        if (expectedDevice == null) return null;
         if (command.getExternalWorkOrderId() != null && !command.getExternalWorkOrderId().isBlank()) {
             return requireView(port.get(command.getExternalWorkOrderId()), command.getExternalWorkOrderId());
         }
         if (command.getType() != CREATE) return null;
-        Map<String, Object> stored = readPayload(command);
-        WorkOrderAuditSanitizer.rejectSensitiveKeys(stored);
-        CreateWorkOrderRequest original = createRequest(stored);
+        CreateWorkOrderRequest original = createRequest(readPayload(command));
         LocalDateTime createdAt = command.getCreatedAt();
-        WorkOrderQuery query = new WorkOrderQuery(original.deviceExternalCode(), null, command.getCommandId(),
+        WorkOrderQuery query = new WorkOrderQuery(expectedDevice, null, command.getCommandId(),
                 original.title(), createdAt == null ? null : createdAt.minusMinutes(5),
                 createdAt == null ? null : createdAt.plusMinutes(5));
         List<WorkOrderView> matches = port.query(query).stream()
                 .filter(view -> view != null && command.getCommandId().equals(view.commandId()))
-                .filter(view -> original.deviceExternalCode().equals(view.deviceExternalCode()))
+                .filter(view -> expectedDevice.equals(view.deviceExternalCode()))
                 .filter(view -> original.title().equals(view.title()))
                 .map(view -> requireView(view, null))
                 .toList();
         return matches.size() == 1 ? matches.get(0) : null;
+    }
+
+    private boolean recoveryAttributionMatches(WorkOrderCommand command, WorkOrderView remote, String expectedDevice) {
+        return command.getCommandId().equals(remote.commandId())
+                && sourceSystem.equals(remote.sourceSystem())
+                && expectedDevice.equals(remote.deviceExternalCode())
+                && remote.correlationId() != null && !remote.correlationId().isBlank()
+                && (command.getCorrelationId() == null || command.getCorrelationId().isBlank()
+                || command.getCorrelationId().equals(remote.correlationId()));
     }
 
     private ClaimOutcome claim(WorkOrderCommandType type, Map<String, Object> args,
