@@ -8,6 +8,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -16,6 +17,8 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -57,6 +60,7 @@ class WorkOrderPersistenceContractTest {
                 Map.entry("operatorId", "operator_id"),
                 Map.entry("externalWorkOrderId", "external_work_order_id"),
                 Map.entry("payloadJson", "payload_json"),
+                Map.entry("resultJson", "result_json"),
                 Map.entry("status", "status"),
                 Map.entry("remoteStatusBefore", "remote_status_before"),
                 Map.entry("remoteStatusAfter", "remote_status_after"),
@@ -86,6 +90,14 @@ class WorkOrderPersistenceContractTest {
     }
 
     @Test
+    void resultSnapshotUsesMediumTextAndMirrorVersionUsesJpaOptimisticLocking() throws Exception {
+        Column result = WorkOrderCommand.class.getDeclaredField("resultJson").getAnnotation(Column.class);
+        assertNotNull(result);
+        assertEquals("MEDIUMTEXT", result.columnDefinition());
+        assertNotNull(WorkOrderMirror.class.getDeclaredField("version").getAnnotation(Version.class));
+    }
+
+    @Test
     void repositoriesExposeMirrorAndCommandLookups() throws Exception {
         Method mirrorLookup = WorkOrderMirrorRepository.class.getMethod(
                 "findBySourceSystemAndExternalWorkOrderId", String.class, String.class);
@@ -93,6 +105,18 @@ class WorkOrderPersistenceContractTest {
 
         assertEquals(Optional.class, mirrorLookup.getReturnType());
         assertEquals(Optional.class, commandLookup.getReturnType());
+        assertEquals(List.class, WorkOrderCommandRepository.class
+                .getMethod("findByStatusInOrderByCreatedAtAsc", Collection.class).getReturnType());
+    }
+
+    @Test
+    void mirrorLookupDeclaresPessimisticWriteLock() throws Exception {
+        Method lookup = WorkOrderMirrorRepository.class.getMethod(
+                "findBySourceSystemAndExternalWorkOrderIdForUpdate", String.class, String.class);
+        Lock lock = lookup.getAnnotation(Lock.class);
+        assertNotNull(lock);
+        assertEquals(LockModeType.PESSIMISTIC_WRITE, lock.value());
+        assertNotNull(lookup.getAnnotation(Query.class));
     }
 
     @Test
@@ -120,6 +144,7 @@ class WorkOrderPersistenceContractTest {
                 "UNIQUE KEY uk_work_order_mirror (source_system, external_work_order_id)"));
         assertTrue(canonical(command).contains("UNIQUE KEY uk_work_order_command (command_id)"));
         assertTrue(canonical(command).contains("payload_json MEDIUMTEXT"));
+        assertTrue(canonical(command).contains("result_json MEDIUMTEXT"));
 
         String withoutComments = migration.replaceAll("(?m)^\\s*--.*$", "");
         assertFalse(Pattern.compile("\\b(DROP|DELETE|TRUNCATE|ALTER)\\b", Pattern.CASE_INSENSITIVE)

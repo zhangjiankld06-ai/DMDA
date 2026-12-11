@@ -20,17 +20,21 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /** 在独立事务中认领命令并保存远程结果，外部调用本身不由事务包裹。 */
 @Service
 public class WorkOrderResultRecorder {
 
     private static final Set<String> FAILURE_STATUSES = Set.of("FAILED", "UNKNOWN");
+    private static final Set<String> RECOVERABLE_STATUSES = Set.of("EXECUTING", "UNKNOWN");
 
     private final WorkOrderCommandRepository commandRepo;
     private final WorkOrderMirrorRepository mirrorRepo;
     private final PlatformAuditService auditService;
     private final ObjectMapper objectMapper;
+    private final ConcurrentMap<String, Object> mirrorLocks = new ConcurrentHashMap<>();
 
     public WorkOrderResultRecorder(WorkOrderCommandRepository commandRepo,
                                    WorkOrderMirrorRepository mirrorRepo,
@@ -55,14 +59,17 @@ public class WorkOrderResultRecorder {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordObservation(String commandId, String remoteStatus) {
-        WorkOrderCommand command = lockedExecuting(commandId);
+        WorkOrderCommand command = lockedCommand(commandId);
+        requireStatus(command, "EXECUTING");
         command.setRemoteStatusBefore(remoteStatus);
         commandRepo.save(command);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordSuccess(String commandId, WorkOrderResult result, WorkOrderView view) {
-        WorkOrderCommand command = lockedExecuting(commandId);
+        WorkOrderCommand command = lockedCommand(commandId);
+        if ("SUCCEEDED".equals(command.getStatus())) return;
+        requireStatus(command, RECOVERABLE_STATUSES);
         Map<String, Object> before = commandSnapshot(command);
         upsertMirror(view);
         command.setStatus("SUCCEEDED");
@@ -70,11 +77,12 @@ public class WorkOrderResultRecorder {
         command.setRemoteStatusAfter(result.remoteStatus());
         command.setCorrelationId(result.correlationId());
         command.setCompletedAt(result.observedAt());
+        command.setResultJson(toJson(result));
         command.setErrorCode(null);
         command.setErrorMessage(null);
         commandRepo.save(command);
         auditService.audit("workorder", action(command), "work_order", result.externalWorkOrderId(),
-                before, result, "SUCCESS", null);
+                WorkOrderAuditSanitizer.sanitize(before), WorkOrderAuditSanitizer.sanitize(result), "SUCCESS", null);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -82,70 +90,96 @@ public class WorkOrderResultRecorder {
         WorkOrderMirror existing = mirrorRepo.findBySourceSystemAndExternalWorkOrderId(
                 view.sourceSystem(), view.externalWorkOrderId()).orElse(null);
         Map<String, Object> before = mirrorSnapshot(existing);
-        upsertMirror(view);
+        boolean updated = upsertMirror(view);
         auditService.audit("workorder", "work_order.sync", "work_order", view.externalWorkOrderId(),
-                before, view, "SUCCESS", null);
+                WorkOrderAuditSanitizer.sanitize(before), WorkOrderAuditSanitizer.sanitize(view),
+                updated ? "SUCCESS" : "STALE_IGNORED", null);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(String commandId, String status, String errorCode, String errorMessage) {
+        recordInternal(commandId, status, errorCode, errorMessage, null, null);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordPostWriteUnknown(String commandId, WorkOrderResult written,
+                                       String errorCode, String errorMessage) {
+        recordInternal(commandId, "UNKNOWN", errorCode, errorMessage,
+                written == null ? null : written.externalWorkOrderId(),
+                written == null ? null : written.correlationId());
+    }
+
+    private void recordInternal(String commandId, String status, String errorCode, String errorMessage,
+                                String externalWorkOrderId, String correlationId) {
         if (!FAILURE_STATUSES.contains(status)) {
             throw new IllegalArgumentException("失败记录状态只允许 FAILED/UNKNOWN");
         }
-        WorkOrderCommand command = commandRepo.findByCommandId(commandId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "工单命令不存在：" + commandId));
-        command = commandRepo.findByIdForUpdate(command.getId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "工单命令不存在：" + commandId));
-        if ("SUCCEEDED".equals(command.getStatus())) {
-            return;
-        }
+        WorkOrderCommand command = lockedCommand(commandId);
+        if ("SUCCEEDED".equals(command.getStatus())) return;
         Map<String, Object> before = commandSnapshot(command);
-        String sanitizedError = sanitizeError(errorMessage);
+        String sanitizedError = WorkOrderAuditSanitizer.sanitizeMessage(errorMessage);
         command.setStatus(status);
+        if (externalWorkOrderId != null && !externalWorkOrderId.isBlank()) {
+            command.setExternalWorkOrderId(externalWorkOrderId);
+        }
+        if (correlationId != null && !correlationId.isBlank()) command.setCorrelationId(correlationId);
         command.setErrorCode(errorCode);
         command.setErrorMessage(sanitizedError);
         command.setCompletedAt(LocalDateTime.now());
         commandRepo.save(command);
         String targetId = command.getExternalWorkOrderId() == null ? commandId : command.getExternalWorkOrderId();
         auditService.auditFailure("workorder", action(command), "work_order", targetId,
-                before, commandSnapshot(command), sanitizedError);
+                WorkOrderAuditSanitizer.sanitize(before), WorkOrderAuditSanitizer.sanitize(commandSnapshot(command)),
+                errorCode + ": " + sanitizedError);
     }
 
-    private WorkOrderCommand lockedExecuting(String commandId) {
+    private WorkOrderCommand lockedCommand(String commandId) {
         WorkOrderCommand command = commandRepo.findByCommandId(commandId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "工单命令不存在：" + commandId));
-        command = commandRepo.findByIdForUpdate(command.getId())
+        return commandRepo.findByIdForUpdate(command.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "工单命令不存在：" + commandId));
-        if (!"EXECUTING".equals(command.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "工单命令已结束：" + commandId);
-        }
-        return command;
     }
 
-    private void upsertMirror(WorkOrderView view) {
-        WorkOrderMirror mirror = mirrorRepo.findBySourceSystemAndExternalWorkOrderId(
-                view.sourceSystem(), view.externalWorkOrderId()).orElseGet(WorkOrderMirror::new);
-        if (mirror.getId() != null) {
-            mirror.setVersion((mirror.getVersion() == null ? 0L : mirror.getVersion()) + 1);
-        } else {
-            mirror.setVersion(0L);
+    private boolean upsertMirror(WorkOrderView view) {
+        String key = view.sourceSystem() + "\n" + view.externalWorkOrderId();
+        Object lock = mirrorLocks.computeIfAbsent(key, ignored -> new Object());
+        synchronized (lock) {
+            WorkOrderMirror mirror = mirrorRepo.findBySourceSystemAndExternalWorkOrderIdForUpdate(
+                    view.sourceSystem(), view.externalWorkOrderId()).orElseGet(WorkOrderMirror::new);
+            if (mirror.getId() != null && mirror.getLastSyncedAt() != null
+                    && !view.observedAt().isAfter(mirror.getLastSyncedAt())) {
+                return false;
+            }
+            mirror.setSourceSystem(view.sourceSystem());
+            mirror.setExternalWorkOrderId(view.externalWorkOrderId());
+            mirror.setStandardStatus(view.standardStatus());
+            mirror.setRemoteStatus(view.remoteStatus());
+            mirror.setTitle(view.title());
+            mirror.setDeviceExternalCode(view.deviceExternalCode());
+            mirror.setSnapshotJson(toJson(view));
+            mirror.setLastSyncedAt(view.observedAt());
+            mirrorRepo.save(mirror);
+            return true;
         }
-        mirror.setSourceSystem(view.sourceSystem());
-        mirror.setExternalWorkOrderId(view.externalWorkOrderId());
-        mirror.setStandardStatus(view.standardStatus());
-        mirror.setRemoteStatus(view.remoteStatus());
-        mirror.setTitle(view.title());
-        mirror.setDeviceExternalCode(view.deviceExternalCode());
-        mirror.setSnapshotJson(toJson(view));
-        mirror.setLastSyncedAt(view.observedAt());
-        mirrorRepo.save(mirror);
     }
 
     private String toJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalArgumentException("工单快照无法序列化", e);
+        } catch (JsonProcessingException error) {
+            throw new IllegalArgumentException("工单快照无法序列化", error);
+        }
+    }
+
+    private static void requireStatus(WorkOrderCommand command, String expected) {
+        if (!expected.equals(command.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "工单命令状态不允许当前操作：" + command.getStatus());
+        }
+    }
+
+    private static void requireStatus(WorkOrderCommand command, Set<String> allowed) {
+        if (!allowed.contains(command.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "工单命令状态不允许当前操作：" + command.getStatus());
         }
     }
 
@@ -162,6 +196,7 @@ public class WorkOrderResultRecorder {
         snapshot.put("remoteStatusBefore", command.getRemoteStatusBefore());
         snapshot.put("remoteStatusAfter", command.getRemoteStatusAfter());
         snapshot.put("correlationId", command.getCorrelationId());
+        snapshot.put("errorCode", command.getErrorCode());
         return snapshot;
     }
 
@@ -172,13 +207,7 @@ public class WorkOrderResultRecorder {
         snapshot.put("standardStatus", mirror.getStandardStatus());
         snapshot.put("remoteStatus", mirror.getRemoteStatus());
         snapshot.put("version", mirror.getVersion());
+        snapshot.put("lastSyncedAt", mirror.getLastSyncedAt());
         return snapshot;
-    }
-
-    private static String sanitizeError(String message) {
-        if (message == null || message.isBlank()) return "未知外部错误";
-        String sanitized = message.replaceAll(
-                "(?i)(authorization|cookie|token|password)\\s*[:=]\\s*[^,;\\s]+", "$1=[REDACTED]");
-        return sanitized.length() <= 4000 ? sanitized : sanitized.substring(0, 4000);
     }
 }

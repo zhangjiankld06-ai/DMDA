@@ -52,8 +52,11 @@ public class SimulatedWorkOrderAdapter implements WorkOrderPort {
         return workOrders.values().stream()
                 .filter(view -> criteria.deviceExternalCode() == null
                         || criteria.deviceExternalCode().equals(view.deviceExternalCode()))
-                .filter(view -> criteria.standardStatus() == null
-                        || criteria.standardStatus() == view.standardStatus())
+                .filter(view -> criteria.standardStatus() == null || criteria.standardStatus() == view.standardStatus())
+                .filter(view -> criteria.commandId() == null || criteria.commandId().equals(view.commandId()))
+                .filter(view -> criteria.title() == null || criteria.title().equals(view.title()))
+                .filter(view -> criteria.createdFrom() == null || !view.createdAt().isBefore(criteria.createdFrom()))
+                .filter(view -> criteria.createdTo() == null || !view.createdAt().isAfter(criteria.createdTo()))
                 .sorted(Comparator.comparing(WorkOrderView::externalWorkOrderId))
                 .toList();
     }
@@ -62,9 +65,7 @@ public class SimulatedWorkOrderAdapter implements WorkOrderPort {
     public WorkOrderView get(String externalWorkOrderId) {
         failIfInjected();
         WorkOrderView view = workOrders.get(externalWorkOrderId);
-        if (view == null) {
-            throw notFound(externalWorkOrderId);
-        }
+        if (view == null) throw notFound(externalWorkOrderId);
         return view;
     }
 
@@ -97,95 +98,66 @@ public class SimulatedWorkOrderAdapter implements WorkOrderPort {
         failIfInjected();
         String externalWorkOrderId = String.format("SIM-%06d", sequence.incrementAndGet());
         LocalDateTime observedAt = LocalDateTime.now();
+        String correlationId = nextCorrelationId();
         WorkOrderView view = new WorkOrderView(
-                request.sourceSystem(),
-                externalWorkOrderId,
-                request.deviceExternalCode(),
-                request.title(),
-                request.description(),
-                request.workType(),
-                request.professional(),
-                request.plannedStart(),
-                request.plannedEnd(),
-                request.attachments(),
-                CREATED,
-                CREATED.name(),
-                observedAt);
+                request.sourceSystem(), externalWorkOrderId, request.deviceExternalCode(), request.title(),
+                request.description(), request.workType(), request.professional(), request.plannedStart(),
+                request.plannedEnd(), request.attachments(), CREATED, CREATED.name(), observedAt,
+                request.commandId(), correlationId, observedAt);
         workOrders.put(externalWorkOrderId, view);
         return result(request.commandId(), view);
     }
 
-    private WorkOrderResult transition(
-            WorkOrderCommandType type,
-            StandardWorkOrderStatus targetStatus,
-            TransitionWorkOrderRequest request) {
-        return commandResults.computeIfAbsent(
-                request.commandId(), ignored -> transitionNew(type, targetStatus, request));
+    private WorkOrderResult transition(WorkOrderCommandType type, StandardWorkOrderStatus targetStatus,
+                                       TransitionWorkOrderRequest request) {
+        return commandResults.computeIfAbsent(request.commandId(), ignored -> transitionNew(type, targetStatus, request));
     }
 
-    private WorkOrderResult transitionNew(
-            WorkOrderCommandType type,
-            StandardWorkOrderStatus targetStatus,
-            TransitionWorkOrderRequest request) {
+    private WorkOrderResult transitionNew(WorkOrderCommandType type, StandardWorkOrderStatus targetStatus,
+                                          TransitionWorkOrderRequest request) {
         failIfInjected();
         WorkOrderView updated = workOrders.compute(request.externalWorkOrderId(), (id, current) -> {
-            if (current == null) {
-                throw notFound(id);
-            }
+            if (current == null) throw notFound(id);
             if (!Objects.equals(current.remoteStatus(), request.expectedRemoteStatus())) {
-                throw new IntegrationException(CONFLICT,
-                        "Expected remote status " + request.expectedRemoteStatus()
-                                + " but observed " + current.remoteStatus());
+                throw new IntegrationException(CONFLICT, "Expected remote status " + request.expectedRemoteStatus()
+                        + " but observed " + current.remoteStatus());
             }
             try {
                 stateMachine.requireTransition(type, current.standardStatus());
             } catch (IllegalStateException error) {
                 throw new IntegrationException(CONFLICT, error.getMessage());
             }
-            return withStatus(current, targetStatus);
+            return withStatus(current, targetStatus, request.commandId(), nextCorrelationId());
         });
         return result(request.commandId(), updated);
     }
 
-    private static WorkOrderView withStatus(WorkOrderView current, StandardWorkOrderStatus targetStatus) {
+    private static WorkOrderView withStatus(WorkOrderView current, StandardWorkOrderStatus targetStatus,
+                                            String commandId, String correlationId) {
         return new WorkOrderView(
-                current.sourceSystem(),
-                current.externalWorkOrderId(),
-                current.deviceExternalCode(),
-                current.title(),
-                current.description(),
-                current.workType(),
-                current.professional(),
-                current.plannedStart(),
-                current.plannedEnd(),
-                current.attachments(),
-                targetStatus,
-                targetStatus.name(),
-                LocalDateTime.now());
+                current.sourceSystem(), current.externalWorkOrderId(), current.deviceExternalCode(), current.title(),
+                current.description(), current.workType(), current.professional(), current.plannedStart(),
+                current.plannedEnd(), current.attachments(), targetStatus, targetStatus.name(), LocalDateTime.now(),
+                commandId, correlationId, current.createdAt());
     }
 
-    private WorkOrderResult result(String commandId, WorkOrderView view) {
-        return new WorkOrderResult(
-                commandId,
-                view.externalWorkOrderId(),
-                view.standardStatus(),
-                view.remoteStatus(),
-                view.observedAt(),
-                String.format("SIM-COR-%06d", correlationSequence.incrementAndGet()));
+    private static WorkOrderResult result(String commandId, WorkOrderView view) {
+        return new WorkOrderResult(commandId, view.externalWorkOrderId(), view.standardStatus(), view.remoteStatus(),
+                view.observedAt(), view.correlationId());
+    }
+
+    private String nextCorrelationId() {
+        return String.format("SIM-COR-%06d", correlationSequence.incrementAndGet());
     }
 
     private void failIfInjected() {
         IntegrationException.Code code = nextFailure.getAndSet(null);
-        if (code == null) {
-            return;
-        }
-        if (code == IntegrationException.Code.TIMEOUT) {
-            throw new IntegrationTimeoutException("Simulated timeout");
-        }
+        if (code == null) return;
+        if (code == IntegrationException.Code.TIMEOUT) throw new IntegrationTimeoutException("Simulated timeout");
         throw new IntegrationException(code, "Simulated failure: " + code);
     }
 
-    private static IntegrationException notFound(String externalWorkOrderId) {
-        return new IntegrationException(NOT_FOUND, "Work order not found: " + externalWorkOrderId);
+    private static IntegrationException notFound(String externalId) {
+        return new IntegrationException(NOT_FOUND, "Work order not found: " + externalId);
     }
 }

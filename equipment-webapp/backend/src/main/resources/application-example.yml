@@ -21,3 +21,8 @@ platform:
     user-id: local-expert
     display-name: 本地设备专家
     roles: EXPERT
+
+workorder:
+  source-system: ${WORK_ORDER_SOURCE_SYSTEM:SIMULATED}
+  recovery:
+    enabled: ${WORK_ORDER_RECOVERY_ENABLED:false}

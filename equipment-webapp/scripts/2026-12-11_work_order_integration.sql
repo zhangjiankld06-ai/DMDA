@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS integration_work_order_command (
   operator_id VARCHAR(64) NOT NULL COMMENT '操作者用户ID',
   external_work_order_id VARCHAR(128) COMMENT '外部工单ID',
   payload_json MEDIUMTEXT NOT NULL COMMENT '规范化命令参数JSON',
+  result_json MEDIUMTEXT COMMENT '首次成功结果的完整JSON快照',
   status VARCHAR(32) NOT NULL DEFAULT 'EXECUTING' COMMENT 'EXECUTING/SUCCEEDED/FAILED/UNKNOWN',
   remote_status_before VARCHAR(128) COMMENT '执行前远程状态',
   remote_status_after VARCHAR(128) COMMENT '执行后远程状态',

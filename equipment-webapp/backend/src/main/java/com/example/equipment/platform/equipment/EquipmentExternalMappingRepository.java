@@ -11,4 +11,6 @@ public interface EquipmentExternalMappingRepository extends JpaRepository<Equipm
 
     Optional<EquipmentExternalMapping> findBySourceSystemAndExternalEquipmentCodeAndEnabledTrue(
             String sourceSystem, String externalEquipmentCode);
+
+    List<EquipmentExternalMapping> findBySourceSystemAndEnabledTrue(String sourceSystem);
 }

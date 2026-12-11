@@ -46,6 +46,9 @@ public class WorkOrderCommand {
     @Column(name = "payload_json", nullable = false, columnDefinition = "MEDIUMTEXT")
     private String payloadJson;
 
+    @Column(name = "result_json", columnDefinition = "MEDIUMTEXT")
+    private String resultJson;
+
     @Column(name = "status", nullable = false, length = 32)
     private String status = "EXECUTING";
 

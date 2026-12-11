@@ -1,5 +1,6 @@
 package com.example.equipment.workorder.service;
 
+import com.example.equipment.attachment.repository.AttachmentRepository;
 import com.example.equipment.integration.workorder.IntegrationException;
 import com.example.equipment.integration.workorder.IntegrationTimeoutException;
 import com.example.equipment.integration.workorder.WorkOrderPort;
@@ -82,18 +83,26 @@ class WorkOrderServiceTest {
     private final WorkOrderCommandRepository commandRepo = mock(WorkOrderCommandRepository.class);
     private final WorkOrderMirrorRepository mirrorRepo = mock(WorkOrderMirrorRepository.class);
     private final EquipmentExternalMappingRepository mappingRepo = mock(EquipmentExternalMappingRepository.class);
+    private final AttachmentRepository attachmentRepo = mock(AttachmentRepository.class);
     private final PlatformAccessService accessService = mock(PlatformAccessService.class);
     private final PlatformAuditService auditService = mock(PlatformAuditService.class);
     private final WorkOrderResultRecorder resultRecorder = mock(WorkOrderResultRecorder.class);
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
     private final WorkOrderService service = new WorkOrderService(
-            port, commandRepo, mappingRepo, accessService, auditService, resultRecorder, objectMapper);
+            port, commandRepo, mirrorRepo, mappingRepo, attachmentRepo, accessService, auditService,
+            resultRecorder, objectMapper, "SIMULATED", false);
 
     @BeforeEach
     void setUp() {
         when(accessService.requireAuthenticated()).thenReturn(USER);
         when(mappingRepo.findBySourceSystemAndExternalEquipmentCodeAndEnabledTrue("SIMULATED", "DEV-001"))
                 .thenReturn(Optional.of(mapping()));
+        when(mappingRepo.findBySourceSystemAndEnabledTrue("SIMULATED")).thenReturn(List.of(mapping()));
+        when(attachmentRepo.existsById(1L)).thenReturn(true);
+        WorkOrderMirror replayMirror = new WorkOrderMirror();
+        replayMirror.setDeviceExternalCode("DEV-001");
+        when(mirrorRepo.findBySourceSystemAndExternalWorkOrderId("SIMULATED", EXTERNAL_ID))
+                .thenReturn(Optional.of(replayMirror));
         when(resultRecorder.createExecuting(any(WorkOrderCommand.class))).thenAnswer(invocation -> {
             WorkOrderCommand command = invocation.getArgument(0);
             command.setId(100L);
@@ -115,7 +124,7 @@ class WorkOrderServiceTest {
         assertEquals(COMMAND_ID, request.getValue().commandId());
         assertEquals(PLANNED_START, request.getValue().plannedStart());
         assertEquals(PLANNED_END, request.getValue().plannedEnd());
-        assertEquals(List.of("attachment-1"), request.getValue().attachments());
+        assertEquals(List.of("1"), request.getValue().attachments());
         assertEquals(new WorkOrderResult(COMMAND_ID, EXTERNAL_ID, CREATED, "REMOTE_CREATED",
                 OBSERVED_AT, "COR-cmd-1"), actual);
         verify(port).get(EXTERNAL_ID);
@@ -189,7 +198,7 @@ class WorkOrderServiceTest {
         verify(port).query(criteria.capture());
         assertEquals(new WorkOrderQuery("DEV-001", CREATED), criteria.getValue());
         verify(accessService, times(2)).requirePermission("WORK_ORDER_READ");
-        verify(accessService, times(2)).requireEquipmentRead(41L);
+        verify(accessService).requireEquipmentRead(41L);
         verify(resultRecorder).synchronize(remote);
         verify(auditService).audit(eq("workorder"), eq("work_order.query"), eq("work_order"),
                 isNull(), isNull(), eq(Map.of("count", 1)), eq("SUCCESS"), isNull());
@@ -420,7 +429,7 @@ class WorkOrderServiceTest {
         assertEquals("timeout", saved.getValue().getErrorMessage());
         assertNotNull(saved.getValue().getCompletedAt());
         verify(auditService).auditFailure(eq("workorder"), eq("work_order.create"), eq("work_order"),
-                eq(COMMAND_ID), any(), any(), eq("timeout"));
+                eq(COMMAND_ID), any(), any(), eq("TIMEOUT: timeout"));
     }
 
     @Test
@@ -429,6 +438,8 @@ class WorkOrderServiceTest {
         when(commandRepo.findByCommandId(COMMAND_ID)).thenReturn(Optional.of(command));
         when(commandRepo.findByIdForUpdate(1L)).thenReturn(Optional.of(command));
         when(mirrorRepo.findBySourceSystemAndExternalWorkOrderId("SIMULATED", EXTERNAL_ID))
+                .thenReturn(Optional.empty());
+        when(mirrorRepo.findBySourceSystemAndExternalWorkOrderIdForUpdate("SIMULATED", EXTERNAL_ID))
                 .thenReturn(Optional.empty());
         WorkOrderResultRecorder recorder = new WorkOrderResultRecorder(
                 commandRepo, mirrorRepo, auditService, objectMapper);
@@ -453,20 +464,24 @@ class WorkOrderServiceTest {
         assertEquals("REMOTE_ACCEPTED", command.getRemoteStatusAfter());
         assertEquals("COR-1", command.getCorrelationId());
         assertEquals(OBSERVED_AT, command.getCompletedAt());
+        assertEquals(json(result), command.getResultJson());
         verify(auditService).audit(eq("workorder"), eq("work_order.accept"), eq("work_order"),
                 eq(EXTERNAL_ID), any(), eq(result), eq("SUCCESS"), isNull());
     }
 
     @Test
-    void synchronizeUpdatesTheExistingMirrorVersionFromTheRemoteView() {
+    void synchronizeUpdatesTheExistingMirrorFromANewerRemoteView() {
         WorkOrderMirror existing = new WorkOrderMirror();
         existing.setId(1L);
         existing.setSourceSystem("SIMULATED");
         existing.setExternalWorkOrderId(EXTERNAL_ID);
         existing.setStandardStatus(COMPLETED);
         existing.setRemoteStatus("REMOTE_COMPLETED");
+        existing.setLastSyncedAt(OBSERVED_AT.minusMinutes(1));
         existing.setVersion(3L);
         when(mirrorRepo.findBySourceSystemAndExternalWorkOrderId("SIMULATED", EXTERNAL_ID))
+                .thenReturn(Optional.of(existing));
+        when(mirrorRepo.findBySourceSystemAndExternalWorkOrderIdForUpdate("SIMULATED", EXTERNAL_ID))
                 .thenReturn(Optional.of(existing));
         WorkOrderResultRecorder recorder = new WorkOrderResultRecorder(
                 commandRepo, mirrorRepo, auditService, objectMapper);
@@ -476,7 +491,7 @@ class WorkOrderServiceTest {
 
         assertEquals(CLOSED, existing.getStandardStatus());
         assertEquals("REMOTE_CLOSED", existing.getRemoteStatus());
-        assertEquals(4L, existing.getVersion());
+        assertEquals(3L, existing.getVersion());
         assertEquals(OBSERVED_AT, existing.getLastSyncedAt());
         verify(mirrorRepo).save(existing);
         verify(auditService).audit(eq("workorder"), eq("work_order.sync"), eq("work_order"),
@@ -494,7 +509,6 @@ class WorkOrderServiceTest {
     private static Map<String, Object> createArgs() {
         Map<String, Object> args = new LinkedHashMap<>();
         args.put("commandId", COMMAND_ID);
-        args.put("sourceSystem", "SIMULATED");
         args.put("deviceExternalCode", "DEV-001");
         args.put("title", "泵检维修");
         args.put("description", "检查密封");
@@ -502,7 +516,7 @@ class WorkOrderServiceTest {
         args.put("professional", "MECHANICAL");
         args.put("plannedStart", PLANNED_START.toString());
         args.put("plannedEnd", PLANNED_END.toString());
-        args.put("attachments", List.of("attachment-1"));
+        args.put("attachments", List.of("1"));
         return args;
     }
 
@@ -511,7 +525,7 @@ class WorkOrderServiceTest {
         args.put("commandId", commandId);
         args.put("externalWorkOrderId", EXTERNAL_ID);
         args.put("expectedRemoteStatus", expectedStatus);
-        args.put("parameters", Map.of("note", commandId));
+        args.put("parameters", Map.of());
         return args;
     }
 
@@ -531,8 +545,8 @@ class WorkOrderServiceTest {
 
     private static WorkOrderView view(StandardWorkOrderStatus status, LocalDateTime observedAt) {
         return new WorkOrderView("SIMULATED", EXTERNAL_ID, "DEV-001", "泵检维修", "检查密封",
-                "INSPECTION", "MECHANICAL", PLANNED_START, PLANNED_END, List.of("attachment-1"),
-                status, "REMOTE_" + status, observedAt);
+                "INSPECTION", "MECHANICAL", PLANNED_START, PLANNED_END, List.of("1"),
+                status, "REMOTE_" + status, observedAt, COMMAND_ID, "COR-" + COMMAND_ID, observedAt);
     }
 
     private static WorkOrderCommand successfulCommand(WorkOrderCommandType type) {
@@ -541,6 +555,10 @@ class WorkOrderServiceTest {
         command.setRemoteStatusAfter("REMOTE_AFTER");
         command.setCorrelationId("COR-1");
         command.setCompletedAt(OBSERVED_AT);
+        WorkOrderResult snapshot = new WorkOrderResult(COMMAND_ID, EXTERNAL_ID, standardStatus(type),
+                "REMOTE_AFTER", OBSERVED_AT, "COR-1");
+        command.setResultJson(json(snapshot));
+        command.setPayloadJson(json(type == CREATE ? createArgs() : transitionArgs(COMMAND_ID, "ANY_EXPECTED_STATUS")));
         return command;
     }
 
@@ -554,6 +572,14 @@ class WorkOrderServiceTest {
         command.setPayloadJson("{}");
         command.setStatus("EXECUTING");
         return command;
+    }
+
+    private static String json(Object value) {
+        try {
+            return new ObjectMapper().findAndRegisterModules().writeValueAsString(value);
+        } catch (Exception error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     private static StandardWorkOrderStatus standardStatus(WorkOrderCommandType type) {
