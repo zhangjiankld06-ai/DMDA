@@ -22,7 +22,7 @@ export const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  * page.errors           未捕获异常列表
  * page.onRequest(fn)    注册请求拦截器：fn({url, method, fulfill, continue}) ，返回 true 表示已接管该请求
  */
-export async function withPage(fn, { url = 'http://127.0.0.1:5173/', port = 9224 } = {}) {
+export async function withPage(fn, { url = process.env.APP_URL || 'http://127.0.0.1:5173/', port = 9224 } = {}) {
   const profile = path.join(here, '..', '.edge-profile');
   const browser = spawn(edge, [
     '--headless=new', '--disable-gpu', '--hide-scrollbars', '--remote-allow-origins=*',
