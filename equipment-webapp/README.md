@@ -702,6 +702,13 @@ Word / txt / csv → 仍只归档
 
 
 
+## 六点十六、工单集成阶段一（2026-12-12）
+
+- 工单查询、创建、接收、反馈、完工、关闭和同步目前只使用**模拟适配器**；所有写操作复用服务端 pending action 确认链，关闭需要独立权限和当次确认。
+- `docs/integration/work-order-api-inventory.md` 是下一阶段接口盘点模板。所有示例均标记 `SIMULATED`，真实端点只能在授权测试环境盘点后进入适配器白名单。
+- `scripts/upgrade_work_order_schema.py` 通过 `information_schema` 幂等迁移：缺表时执行最新 base，已有表只补缺失列；仅中间版本命令表调用已有 recovery 升级。全新环境迁移不更新历史业务数据。
+- 迁移测试：`python scripts/test_work_order_migration.py` 与 `python scripts/test_upgrade_work_order_recovery_schema.py`。完整后端和真实浏览器验收命令见 `docs/superpowers/plans/2026-12-11-work-order-integration-phase1.md`。
+
 ## 七、可以继续扩展的方向
 
 1. 文档识别：PDF/扫描件 → OCR + 多模态抽取 67 字段（DEMO 里的完整形态）

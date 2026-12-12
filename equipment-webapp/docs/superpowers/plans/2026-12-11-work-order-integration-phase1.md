@@ -47,7 +47,7 @@
 **Interfaces:**
 - Produces: `WorkOrderStateMachine.requireTransition(WorkOrderCommandType type, StandardWorkOrderStatus observed)` 和 `allowedCurrent(WorkOrderCommandType type)`，后者返回 `Set<StandardWorkOrderStatus>`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```java
 @Test
@@ -62,12 +62,12 @@ void walksTheWholeFlowAndRejectsIllegalTransitions() {
 }
 ```
 
-- [ ] **Step 2: 运行并确认失败**
+- [x] **Step 2: 运行并确认失败**
 
 Run: `mvn -o -q -Dmaven.repo.local=D:/maven-repo -Dtest=WorkOrderStateMachineTest test`
 Expected: 类不存在，测试编译失败。
 
-- [ ] **Step 3: 实现枚举与状态机**
+- [x] **Step 3: 实现枚举与状态机**
 
 ```java
 public enum StandardWorkOrderStatus { CREATED, ACCEPTED, IN_PROGRESS, COMPLETED, CLOSED }
@@ -76,7 +76,7 @@ public enum WorkOrderCommandType { CREATE, ACCEPT, PROGRESS, COMPLETE, CLOSE }
 
 `allowedCurrent` 固定映射：`ACCEPT→{CREATED}`、`PROGRESS→{ACCEPTED, IN_PROGRESS}`、`COMPLETE→{IN_PROGRESS}`、`CLOSE→{COMPLETED}`。`CREATE` 不允许用于已有远程工单。`requireTransition` 只比较远程观测状态，不信任调用者传入的期望状态。
 
-- [ ] **Step 4: 运行测试并提交**
+- [x] **Step 4: 运行测试并提交**
 
 Run 同 Step 2，Expected: 全部通过。
 
@@ -100,7 +100,7 @@ git commit -m "feat: 增加标准工单状态机"
 - Produces: `findBySourceSystemAndExternalWorkOrderId`、`findByCommandId`、`findByIdForUpdate(Long id)`。
 - Command statuses: `EXECUTING/SUCCEEDED/FAILED/UNKNOWN`。
 
-- [ ] **Step 1: 写持久化契约失败测试**
+- [x] **Step 1: 写持久化契约失败测试**
 
 测试实体表名、唯一约束和锁：
 
@@ -113,12 +113,12 @@ assertNotNull(WorkOrderCommandRepository.class
 
 读取迁移文本，断言包含两张表和 `UNIQUE KEY uk_work_order_command (command_id)`，并断言不含 `DROP`、`DELETE`、`TRUNCATE`。
 
-- [ ] **Step 2: 运行并确认失败**
+- [x] **Step 2: 运行并确认失败**
 
 Run: `mvn -o -q -Dmaven.repo.local=D:/maven-repo -Dtest=WorkOrderPersistenceContractTest test`
 Expected: 实体和仓库不存在。
 
-- [ ] **Step 3: 实现实体和迁移**
+- [x] **Step 3: 实现实体和迁移**
 
 `WorkOrderMirror` 字段：`id/sourceSystem/externalWorkOrderId/standardStatus/remoteStatus/title/deviceExternalCode/snapshotJson/lastSyncedAt/version/createdAt/updatedAt`。`(source_system, external_work_order_id)` 唯一。
 
@@ -126,7 +126,7 @@ Expected: 实体和仓库不存在。
 
 `findByIdForUpdate` 使用 `@Lock(LockModeType.PESSIMISTIC_WRITE)` 和 `@Query`。
 
-- [ ] **Step 4: 运行测试并提交**
+- [x] **Step 4: 运行测试并提交**
 
 Run 同 Step 2，Expected: 全部通过。
 
@@ -152,7 +152,7 @@ git commit -m "feat: 增加工单命令与状态镜像"
 - Produces: `query/get/create/accept/progress/complete/close`。
 - `WorkOrderResult(commandId, externalWorkOrderId, standardStatus, remoteStatus, observedAt, correlationId)`。
 
-- [ ] **Step 1: 写模拟全流程失败测试**
+- [x] **Step 1: 写模拟全流程失败测试**
 
 ```java
 WorkOrderResult created = port.create(createRequest("cmd-1"));
@@ -166,16 +166,16 @@ assertEquals("SIM-000001", created.externalWorkOrderId());
 
 另测：非法状态抛 `IntegrationException(CONFLICT)`；所有写命令按 `commandId` 全局幂等，顺序及并发重放均返回首次结果且不改变状态、`observedAt` 或 `correlationId`；一次性故障注入覆盖登录失效、权限不足、限流和超时；模拟适配器不发起 HTTP。
 
-- [ ] **Step 2: 运行并确认失败**
+- [x] **Step 2: 运行并确认失败**
 
 Run: `mvn -o -q -Dmaven.repo.local=D:/maven-repo -Dtest=SimulatedWorkOrderAdapterTest test`
 Expected: 端口与实现不存在。
 
-- [ ] **Step 3: 实现端口和模拟器**
+- [x] **Step 3: 实现端口和模拟器**
 
 `WorkOrderPort` 只暴露标准 DTO，不暴露目标 URL。模拟器使用 `ConcurrentHashMap`、`AtomicLong` 和 `WorkOrderStateMachine`；ID 为 `SIM-%06d`，关联号为非空稳定值。`query` 支持设备编码和标准状态过滤，`get` 不存在时抛 `NOT_FOUND`。标准错误码包含 `AUTH_EXPIRED/PERMISSION_DENIED/VALIDATION/RATE_LIMIT/NOT_FOUND/CONFLICT/TIMEOUT/UNAVAILABLE`；模拟器具体类提供一次性故障注入，超时抛 `IntegrationTimeoutException`。
 
-- [ ] **Step 4: 运行测试并提交**
+- [x] **Step 4: 运行测试并提交**
 
 Run 同 Step 2，Expected: 全部通过。
 
@@ -195,7 +195,7 @@ git commit -m "feat: 增加工单适配器与模拟实现"
 - Consumes: `WorkOrderPort`、两个 repository、`PlatformAccessService`、`PlatformAuditService`。
 - Produces: `create(Map<String,Object>)`、`transition(WorkOrderCommandType, Map<String,Object>)`、`query(Map<String,Object>)`、`sync(String externalId)`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 覆盖：
 
@@ -218,18 +218,18 @@ void sameCommandReturnsExistingResultWithoutCallingPortAgain() {
 
 另测创建、完整状态流转、远程状态冲突、失败独立记录、关闭需 `WORK_ORDER_CLOSE`、重复命令幂等和命令锁。
 
-- [ ] **Step 2: 运行并确认失败**
+- [x] **Step 2: 运行并确认失败**
 
 Run: `mvn -o -q -Dmaven.repo.local=D:/maven-repo -Dtest=WorkOrderServiceTest test`
 Expected: 服务不存在。
 
-- [ ] **Step 3: 实现编排服务**
+- [x] **Step 3: 实现编排服务**
 
 每个写命令使用调用方在审批前生成的 `commandId`。先查已有成功命令；否则锁定/创建 `EXECUTING` 记录。执行前校验权限和设备范围；创建后及每次流转后调用 `port.get` 回读并更新镜像。
 
 `WorkOrderResultRecorder` 使用 `REQUIRES_NEW` 保存 `FAILED/UNKNOWN`，主服务继续抛出异常，让 pending action 进入失败状态。禁止任何写异常自动重试。
 
-- [ ] **Step 4: 运行测试并提交**
+- [x] **Step 4: 运行测试并提交**
 
 Run 同 Step 2，Expected: 全部通过。
 
@@ -252,16 +252,16 @@ git commit -m "feat: 实现工单编排与外部结果核查"
 - Produces: `GET /api/work-orders`、`GET /api/work-orders/{id}`、`POST /api/work-orders/{id}/sync`、`POST /api/work-orders/actions/{tool}`。
 - `tool` 只允许七个注册名；写 action 使用现有 `/api/agent/actions/confirm`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 验证七工具均注册，写工具均为 `SERVER_PENDING_ACTION`，关闭只有 `WORK_ORDER_CLOSE`；`commandId` 在 `createPending` 前注入且模型提供的值被服务端覆盖。Controller 对未知工具返回 400，写操作只返回 pending，不直接调用 `WorkOrderService`。
 
-- [ ] **Step 2: 运行并确认失败**
+- [x] **Step 2: 运行并确认失败**
 
 Run: `mvn -o -q -Dmaven.repo.local=D:/maven-repo -Dtest=AgentToolExecutionSecurityTest,WorkOrderControllerTest test`
 Expected: 工具或路由不存在。
 
-- [ ] **Step 3: 实现工具与控制器**
+- [x] **Step 3: 实现工具与控制器**
 
 新增权限：`WORK_ORDER_READ/CREATE/ACCEPT/PROGRESS/COMPLETE/CLOSE`。EXPERT 获得前五项；`WORK_ORDER_CLOSE` 仅 `PLATFORM_ADMIN`。
 
@@ -275,7 +275,7 @@ if (name.startsWith("work_order.") && spec.write()) {
 
 七个工具只委托 `WorkOrderService`。Controller 写入口也先覆盖 `commandId`，再调用 `pendingActionService.createPending`，保持与 Agent 完全相同的确认路径。
 
-- [ ] **Step 4: 运行测试并提交**
+- [x] **Step 4: 运行测试并提交**
 
 Run 同 Step 2，Expected: 全部通过。
 
@@ -296,22 +296,22 @@ git commit -m "feat: 注册工单工具与确认接口"
 - Consumes: Task 5 API 和现有 agent action 确认接口。
 - Produces: 页面 key `work-orders`。
 
-- [ ] **Step 1: 写 CDP 失败测试**
+- [x] **Step 1: 写 CDP 失败测试**
 
 全部 API 通过 CDP mock，覆盖：查询列表、创建 pending、确认后显示 `SIM-000001`、接收、反馈、完工、关闭二次确认、状态同步、`UNKNOWN` 显示“结果待核查”、未知工具错误、删除按钮不存在。
 
-- [ ] **Step 2: 构建并确认测试失败**
+- [x] **Step 2: 构建并确认测试失败**
 
 Run: `npm run build -- --emptyOutDir=false && node tests/work-order-ui-smoke.mjs`
 Expected: 工单菜单或页面不存在。
 
-- [ ] **Step 3: 实现页面**
+- [x] **Step 3: 实现页面**
 
 `WorkOrderPage` 使用 antd Table、Drawer、Modal、Steps、Tag；提供创建、接收、反馈、完工、关闭和同步。每次写操作先请求 pending，再显示参数摘要，用户确认后调用现有 action confirm；关闭额外输入工单号核对。
 
 在 `App.jsx` 的“智能体工作台”下新增“工单控制”，页面明确显示“模拟适配器”，避免误认为已接真实平台。
 
-- [ ] **Step 4: 运行测试并提交**
+- [x] **Step 4: 运行测试并提交**
 
 Run 同 Step 2，Expected: 全部通过。
 
@@ -326,25 +326,26 @@ git commit -m "feat: 增加工单全流程控制页"
 - Create: `docs/integration/work-order-api-inventory.md`
 - Create: `scripts/upgrade_work_order_schema.py`
 - Modify: `frontend/tests/menu-smoke.mjs`
+- Modify: `frontend/tests/analysis-review-ui-smoke.mjs`
 - Test: `scripts/test_work_order_migration.py`
 
 **Interfaces:**
 - Produces: 下一阶段真实适配器所需的接口盘点格式和本阶段完整验收证据。
 
-- [ ] **Step 1: 写迁移与文档检查失败测试**
+- [x] **Step 1: 写迁移与文档检查失败测试**
 
-验证迁移可重复规划：缺表才 `CREATE TABLE`，已有表不执行 DDL；断言文档包含方法、路径、请求、响应、认证类型、错误码、状态前后、远程 ID、幂等字段、回读方式和字段映射，但不包含真实地址或凭据。
+验证迁移可重复规划：缺表才 `CREATE TABLE`，已有表仅对缺列执行 `ADD COLUMN`，完整表不执行 DDL；断言文档包含方法、路径、请求、响应、认证类型、错误码、状态前后、远程 ID、幂等字段、回读方式和字段映射，但不包含真实地址或凭据。
 
-- [ ] **Step 2: 运行并确认失败**
+- [x] **Step 2: 运行并确认失败**
 
 Run: `python scripts/test_work_order_migration.py`
 Expected: 文档或检查逻辑不存在。
 
-- [ ] **Step 3: 完成文档并执行新增表迁移**
+- [x] **Step 3: 完成文档并执行新增表迁移**
 
 接口盘点文档明确所有示例均为 `SIMULATED`，真实端点在授权测试环境盘点后填写，不允许填猜测值。经用户已授权的 additive 范围执行新表迁移，并用 `information_schema` 核验表和唯一键；不执行删除或修改既有业务数据。
 
-- [ ] **Step 4: 运行全量验收**
+- [x] **Step 4: 运行全量验收**
 
 ```bash
 mvn -o -q -Dmaven.repo.local=D:/maven-repo test
@@ -357,7 +358,9 @@ npm run build -- --emptyOutDir=false
 
 Expected: 全部通过；菜单测试包含 `work-orders`；业务 API 均由 mock 拦截，真实设备完整性平台请求为 0。
 
-- [ ] **Step 5: 提交**
+**2026-12-12 实际验收：** 后端 42 个测试类、435 项测试，0 失败/错误；Python 迁移测试 8+9 项通过；识别与人工核对、工单全流程、15 页菜单及其余 9 组前端回归通过；生产构建通过。`equipment_db` 两张工单表分别为 12/17 列，唯一键齐全且均为空表，幂等复跑无新增结构变更。
+
+- [x] **Step 5: 提交**
 
 ```bash
 git add docs/integration scripts frontend/tests

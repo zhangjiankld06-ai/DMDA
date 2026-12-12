@@ -112,15 +112,19 @@ def present(value):
 
 
 def main():
-    import mysql.connector
-
-    connection = mysql.connector.connect(
+    settings = dict(
         host=os.getenv("MYSQL_HOST", "127.0.0.1"),
         port=int(os.getenv("MYSQL_PORT", "3306")),
         user=os.getenv("MYSQL_USER", "root"),
         password=os.getenv("MYSQL_PASSWORD", ""),
         database=os.getenv("MYSQL_DATABASE", "equipment_db"),
     )
+    try:
+        import mysql.connector
+        connection = mysql.connector.connect(**settings)
+    except ImportError:
+        import pymysql
+        connection = pymysql.connect(**settings, autocommit=False)
     try:
         upgrade_work_order_recovery_schema(connection)
     finally:
