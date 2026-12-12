@@ -342,7 +342,7 @@ export default function WorkOrderPage() {
           return;
         }
         const message = `确认请求失败（HTTP ${httpStatus}）：${errorMessage(requestError)}`;
-        if (httpStatus === 410) {
+        if (httpStatus === 410 || httpStatus === 409) {
           setError(message);
           closeEditor();
         } else {

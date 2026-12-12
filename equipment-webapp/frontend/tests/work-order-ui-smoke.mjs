@@ -124,7 +124,7 @@ try {
         const commandId = `cmd-${sequence}`;
         const args = { ...payload.args, commandId };
         const pending = {
-          id, sessionId: payload.sessionId, tool: action[1], args,
+          id, sessionId: payload.sessionId, tool: action[1], args, status: 'PENDING',
           summary: `模拟操作摘要：${JSON.stringify(args)}`,
           expiresAt: '2026-12-11T13:00:00',
         };
@@ -142,6 +142,8 @@ try {
         if (nextConfirmHttpError) {
           const httpError = nextConfirmHttpError;
           nextConfirmHttpError = null;
+          if (httpError.status === 409) pending.status = httpError.body.pendingAction?.status || 'FAILED';
+          if (httpError.status === 410) pending.status = 'EXPIRED';
           await fulfill(httpError.body, httpError.status);
           return true;
         }
@@ -169,7 +171,15 @@ try {
         return true;
       }
       if (method === 'POST' && path === '/api/agent/actions/cancel') {
-        assert.ok(pendingActions.has(payload.actionId), `取消前必须存在 pending：${payload.actionId}`);
+        const pending = pendingActions.get(payload.actionId);
+        assert.ok(pending, `取消前必须存在 pending：${payload.actionId}`);
+        if (pending.status !== 'PENDING') {
+          await fulfill({
+            message: '待确认操作已处理或已取消', pendingAction: { status: pending.status },
+          }, 409);
+          return true;
+        }
+        pending.status = 'CANCELLED';
         await fulfill({ actionId: payload.actionId, status: 'CANCELLED' });
         return true;
       }
@@ -471,23 +481,28 @@ try {
     assert.equal(await evaluate(`document.querySelector('.work-order-pending')?.dataset.actionId`), forbiddenActionId);
     await click('button', '取消操作', '.ant-modal-wrap:not([style*="display: none"]) .ant-modal');
     await until(() => evaluate(`!document.querySelector('.work-order-pending')`), '403 后取消本地 pending');
+    assert.equal(requests.filter((item) => item.path === '/api/agent/actions/cancel'
+      && item.payload?.actionId === forbiddenActionId).length, 1, 'PENDING 的 403 操作仍应可正常取消');
 
-    // 普通 409 是明确冲突；只有响应体明确 pendingAction.status=UNKNOWN 才允许恢复。
-    await createPending('明确冲突工单');
+    // 普通 409 是明确冲突；本地直接收尾，无需也不可能再取消终止态 pending。
+    const conflictActionId = await createPending('明确冲突工单');
     nextConfirmHttpError = {
       status: 409,
       body: { message: '待确认操作已处理或已取消', pendingAction: { status: 'FAILED' } },
     };
-    await click('button', '确认执行', '.ant-modal-wrap:not([style*="display: none"]) .ant-modal');
-    await until(async () => (await activeModalText()).includes('待确认操作已处理或已取消'), '409 明确冲突');
-    const conflictText = await activeModalText();
-    assert.match(conflictText, /HTTP 409/);
+    await confirmAction();
+    await until(() => evaluate(`document.querySelector('.work-order-page').innerText.includes('HTTP 409')`), '409 页面明确冲突');
+    await until(() => evaluate(`!document.querySelector('.ant-modal-wrap:not([style*="display: none"]) .ant-modal')`), '409 后确认 Modal 自动关闭');
+    const conflictText = await evaluate(`document.querySelector('.work-order-page').innerText`);
+    assert.match(conflictText, /待确认操作已处理或已取消/);
     assert.doesNotMatch(conflictText, /可能已执行|结果待核查/);
     assert.equal(await visibleRecoveryCount(), 0);
-    await click('button', '取消操作', '.ant-modal-wrap:not([style*="display: none"]) .ant-modal');
-    await until(() => evaluate(`!document.querySelector('.work-order-pending')`), '409 后取消本地 pending');
+    assert.equal(await evaluate(`!!document.querySelector('.work-order-pending')`), false);
+    assert.equal(requests.filter((item) => item.path === '/api/agent/actions/cancel'
+      && item.payload?.actionId === conflictActionId).length, 0, '普通 409 后无需调用取消');
 
     const conflictUnknownActionId = await createPending('冲突待核查工单');
+    assert.notEqual(conflictUnknownActionId, conflictActionId, '普通 409 后应可直接重新发起');
     const conflictUnknownCommandId = pendingActions.get(conflictUnknownActionId).args.commandId;
     nextConfirmHttpError = {
       status: 409,
@@ -548,7 +563,7 @@ try {
     assert.equal(requests.some((item) => ['PUT', 'PATCH', 'DELETE'].includes(item.method)), false);
     assert.deepEqual(unhandledApi, [], '所有 API 必须由 CDP 接管，真实 API/DB 写入为 0');
     assert.deepEqual(page.errors.filter(Boolean), []);
-    console.log('Work order CDP passed: full flow; network-only UNKNOWN; HTTP 403/409/410 keep server semantics; 410 restart and 409 UNKNOWN recovery; Drawer visibility and stale-detail guards; no delete; real writes 0.');
+    console.log('Work order CDP passed: full flow; network-only UNKNOWN; HTTP 403 cancel; ordinary 409 local close without cancel and direct restart; 410 restart; 409 UNKNOWN recovery; Drawer/detail guards; real writes 0.');
   }, { url: 'about:blank', port: 9336 });
 } finally {
   await vite.close();
