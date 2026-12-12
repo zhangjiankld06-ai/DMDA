@@ -68,6 +68,7 @@ export async function withPage(fn, { url = process.env.APP_URL || 'http://127.0.
                 responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
                 body: Buffer.from(JSON.stringify(json)).toString('base64'),
               }),
+              fail: (errorReason = 'Failed') => send('Fetch.failRequest', { requestId, errorReason }),
               cont: () => send('Fetch.continueRequest', { requestId }),
             });
             if (done) return true;

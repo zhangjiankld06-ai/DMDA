@@ -25,10 +25,16 @@ try {
   const requests = [];
   const unhandledApi = [];
   const recoveries = [];
+  const detailResponses = [];
   let actionSequence = 0;
   let failNextAction = true;
+  let failNextSync = false;
+  let failNextConfirmResult = false;
+  let failNextConfirmTransport = false;
   let unknownNextCreate = false;
   let recoverResolved = false;
+  let delayedDetailId = null;
+  let releaseDelayedDetail = null;
 
   const addOrder = (id, device, status, title, commandId) => {
     const order = {
@@ -50,9 +56,14 @@ try {
     standardStatus: order.standardStatus, remoteStatus: order.remoteStatus,
     observedAt: order.observedAt, correlationId: order.correlationId,
   });
+  const nextStatusFor = (tool) => ({
+    'work_order.create': 'CREATED', 'work_order.accept': 'ACCEPTED',
+    'work_order.progress': 'IN_PROGRESS', 'work_order.complete': 'COMPLETED',
+    'work_order.close': 'CLOSED',
+  })[tool];
 
   await withPage(async (page) => {
-    page.onRequest(async ({ url, method, body, fulfill }) => {
+    page.onRequest(async ({ url, method, body, fulfill, fail }) => {
       if (!url.includes('/api/')) return false;
       const parsed = new URL(url);
       const path = parsed.pathname;
@@ -79,12 +90,22 @@ try {
       }
       const detail = path.match(/^\/api\/work-orders\/([^/]+)$/);
       if (method === 'GET' && detail) {
+        if (delayedDetailId === detail[1]) {
+          delayedDetailId = null;
+          await new Promise((resolve) => { releaseDelayedDetail = resolve; });
+        }
         const order = orders.find((item) => item.externalWorkOrderId === detail[1]);
+        detailResponses.push(detail[1]);
         await fulfill(order || { message: '工单不存在' }, order ? 200 : 404);
         return true;
       }
       const sync = path.match(/^\/api\/work-orders\/([^/]+)\/sync$/);
       if (method === 'POST' && sync) {
+        if (failNextSync) {
+          failNextSync = false;
+          await fulfill({ message: '模拟同步失败' }, 500);
+          return true;
+        }
         const order = orders.find((item) => item.externalWorkOrderId === sync[1]);
         await fulfill(order || { message: '工单不存在' }, order ? 200 : 404);
         return true;
@@ -117,6 +138,16 @@ try {
         const tool = pending.tool;
         confirmations.push({ actionId, tool, payload });
         const commandId = pending.args.commandId;
+        if (failNextConfirmTransport) {
+          failNextConfirmTransport = false;
+          await fail('TimedOut');
+          return true;
+        }
+        if (failNextConfirmResult) {
+          failNextConfirmResult = false;
+          await fulfill({ actionId, tool, status: 'FAILURE', result: '工具执行失败：模拟接收失败' });
+          return true;
+        }
         if (tool === 'work_order.create' && unknownNextCreate) {
           unknownNextCreate = false;
           await fulfill({ actionId, tool, status: 'FAILURE', result: '工具执行失败：Simulated timeout (UNKNOWN)' });
@@ -125,13 +156,8 @@ try {
         let id = pending.args.externalWorkOrderId;
         if (tool === 'work_order.create') id = 'SIM-000001';
         const current = orders.find((item) => item.externalWorkOrderId === id);
-        const nextStatus = {
-          'work_order.create': 'CREATED', 'work_order.accept': 'ACCEPTED',
-          'work_order.progress': 'IN_PROGRESS', 'work_order.complete': 'COMPLETED',
-          'work_order.close': 'CLOSED',
-        }[tool];
         const order = addOrder(id, current?.deviceExternalCode || pending.args.deviceExternalCode,
-          nextStatus, current?.title || pending.args.title, commandId);
+          nextStatusFor(tool), current?.title || pending.args.title, commandId);
         await fulfill({ actionId, tool, status: 'SUCCESS', result: JSON.stringify(resultFor(order, commandId)) });
         return true;
       }
@@ -142,7 +168,13 @@ try {
           await fulfill({ commandId: recover[1], status: 'UNKNOWN', message: '工单结果仍待核查' }, 202);
           return true;
         }
-        const order = addOrder('SIM-000002', 'P-102', 'CREATED', '超时核查工单', recover[1]);
+        const pending = [...pendingActions.values()]
+          .find((item) => item.args.commandId === recover[1]);
+        assert.ok(pending, `恢复必须关联服务端 pending：${recover[1]}`);
+        const id = pending.tool === 'work_order.create' ? 'SIM-000002' : pending.args.externalWorkOrderId;
+        const current = orders.find((item) => item.externalWorkOrderId === id);
+        const order = addOrder(id, current?.deviceExternalCode || pending.args.deviceExternalCode,
+          nextStatusFor(pending.tool), current?.title || pending.args.title, recover[1]);
         await fulfill(resultFor(order, recover[1]));
         return true;
       }
@@ -196,6 +228,46 @@ try {
       })()`);
       assert.equal(opened, true, `应能打开 ${id} 详情`);
       await until(() => evaluate(`document.querySelector('.ant-drawer')?.innerText.includes(${JSON.stringify(id)})`), '详情 Drawer');
+    };
+    const closeDrawer = async () => {
+      await evaluate(`document.querySelector('.ant-drawer-close').click()`);
+      await until(() => evaluate(`!document.querySelector('.ant-drawer-open')`), 'Drawer 关闭');
+    };
+    const assertDrawerFeedback = async (type, text, withRecover = false) => {
+      await until(() => evaluate(`[...document.querySelectorAll('.ant-drawer-open .ant-alert-${type}')]
+        .some((el) => el.innerText.includes(${JSON.stringify(text)}))`), `Drawer ${type} 反馈`);
+      await page.wait(100);
+      const result = await evaluate(`(() => {
+        const drawer = document.querySelector('.ant-drawer-open .ant-drawer-content');
+        const alert = [...(drawer?.querySelectorAll('.ant-alert-${type}') || [])]
+          .find((el) => el.innerText.includes(${JSON.stringify(text)}));
+        const button = ${withRecover} ? [...(alert?.querySelectorAll('button') || [])]
+          .find((el) => el.textContent.trim() === '恢复核查（只读）') : null;
+        const inspect = (el) => {
+          if (!el) return null;
+          const rect = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+            width: rect.width, height: rect.height, hit: el === hit || el.contains(hit),
+            disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true' };
+        };
+        const rect = drawer?.getBoundingClientRect();
+        return { alert: inspect(alert), button: inspect(button), drawer: rect && {
+          left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+        }, width: innerWidth, height: innerHeight };
+      })()`);
+      const entries = [['提示', result.alert]];
+      if (withRecover) entries.push(['恢复按钮', result.button]);
+      for (const [label, item] of entries) {
+        assert.ok(item, `${text} 缺少${label}`);
+        assert.ok(item.width > 0 && item.height > 0, `${label}应有尺寸`);
+        assert.ok(item.left >= result.drawer.left && item.right <= result.drawer.right
+          && item.top >= result.drawer.top && item.bottom <= result.drawer.bottom, `${label}应在 Drawer 内`);
+        assert.ok(item.left >= 0 && item.top >= 0 && item.right <= result.width
+          && item.bottom <= result.height, `${label}应在视口内：${JSON.stringify(item)}`);
+        assert.equal(item.hit, true, `${label}不得被遮挡`);
+        if (label === '恢复按钮') assert.equal(item.disabled, false, '恢复按钮不得禁用');
+      }
     };
     const startAction = async (button, tool, fields) => {
       const confirmCount = confirmations.length;
@@ -252,19 +324,58 @@ try {
     await until(() => evaluate(`document.querySelector('.work-order-page').innerText.includes('SIM-000001')`), '创建后显示 SIM-000001');
     assert.equal(confirmations.length, 1);
 
-    // Drawer 中有状态 Steps、时间线和本次会话命令历史。
+    // A 慢 B 快：关闭 A 后其迟到响应不得覆盖 B，后续操作也只能针对 B。
+    delayedDetailId = 'SIM-000099';
+    await openDetail('SIM-000099');
+    await until(() => releaseDelayedDetail !== null, 'A 详情请求已暂停');
+    await closeDrawer();
     await openDetail('SIM-000001');
+    await until(() => detailResponses.includes('SIM-000001'), 'B 详情响应');
+    await until(() => evaluate(`document.querySelector('.ant-drawer-open .ant-descriptions')?.innerText.includes('P-101')`), 'B 详情渲染');
+    releaseDelayedDetail();
+    releaseDelayedDetail = null;
+    await until(() => detailResponses.includes('SIM-000099'), 'A 迟到响应');
+    await page.wait(200);
+    const finalDetail = await evaluate(`document.querySelector('.ant-drawer-open').innerText`);
+    assert.match(finalDetail, /SIM-000001/);
+    assert.match(finalDetail, /P-101/);
+    assert.doesNotMatch(finalDetail, /P-999|历史工单/);
+
+    // Drawer 中有状态 Steps、时间线和本次会话命令历史。
     assert.equal(await evaluate(`document.querySelectorAll('.ant-drawer .ant-steps-item').length`), 5);
     assert.match(await evaluate(`document.querySelector('.ant-drawer').innerText`), /状态时间线/);
     assert.match(await evaluate(`document.querySelector('.ant-drawer').innerText`), /命令历史（本次会话）/);
 
+    // Drawer 内业务失败必须显示在 Drawer 可见区域；修正后可重新创建新 pending。
+    failNextConfirmResult = true;
+    await startAction('接收工单', 'work_order.accept', { 接收人: 'expert-01', 接收备注: '已派工' });
+    assert.equal(actionRequests.at(-1).payload.args.externalWorkOrderId, 'SIM-000001', '操作目标必须是当前详情 B');
+    await confirmAction();
+    await assertDrawerFeedback('error', '接收工单失败');
     await startAction('接收工单', 'work_order.accept', { 接收人: 'expert-01', 接收备注: '已派工' });
     await confirmAction();
-    await until(() => evaluate(`document.querySelector('.ant-drawer')?.innerText.includes('ACCEPTED')`), '接收后状态');
+    await until(() => evaluate(`[...document.querySelectorAll('.ant-drawer-open .ant-tag')].some((el) => el.textContent.includes('已接收'))`), '接收后状态');
 
+    // confirm 传输超时：清除 pending、禁止同 action 再确认，并在 Drawer 内恢复核查。
+    failNextConfirmTransport = true;
     await startAction('反馈进度', 'work_order.progress', { 执行反馈: '已完成检查' });
+    const transportActionId = await evaluate(`document.querySelector('.work-order-pending').dataset.actionId`);
+    const transportCommandId = pendingActions.get(transportActionId).args.commandId;
     await confirmAction();
-    await until(() => evaluate(`document.querySelector('.ant-drawer')?.innerText.includes('IN_PROGRESS')`), '反馈后状态');
+    await assertDrawerFeedback('warning', '结果待核查', true);
+    assert.match(await evaluate(`document.querySelector('.ant-drawer-open').innerText`), new RegExp(transportCommandId));
+    assert.equal(await evaluate(`!!document.querySelector('.work-order-pending')`), false, '传输失败后不得保留伪 PENDING');
+    assert.equal(requests.filter((item) => item.path === '/api/agent/actions/confirm'
+      && item.payload?.actionId === transportActionId).length, 1, '同一 action 不得重复确认');
+    const firstRecoveryCount = recoveries.length;
+    await click('button', '恢复核查（只读）', '.ant-drawer-open');
+    await until(() => recoveries.length === firstRecoveryCount + 1, '传输失败后的第一次恢复');
+    await assertDrawerFeedback('warning', '结果仍待核查，未确认成功', true);
+    assert.equal((await bodyText()).includes('恢复核查完成'), false, '202 不得当作成功');
+    recoverResolved = true;
+    await click('button', '恢复核查（只读）', '.ant-drawer-open');
+    await until(() => evaluate(`document.querySelector('.ant-drawer-open')?.innerText.includes('恢复核查完成：SIM-000001')`), 'Drawer 内恢复完成');
+    await until(() => evaluate(`[...document.querySelectorAll('.ant-drawer-open .ant-tag')].some((el) => el.textContent.includes('执行中'))`), '恢复后状态');
 
     await startAction('完工', 'work_order.complete', { 完工结果: '检修完成', 验收备注: '验收通过' });
     await confirmAction();
@@ -282,10 +393,13 @@ try {
     await until(() => evaluate(`document.querySelector('.ant-drawer')?.innerText.includes('CLOSED')`), '关闭后状态');
 
     const beforeSync = confirmations.length;
-    await click('button', '同步状态', '.ant-drawer');
-    await until(async () => (await bodyText()).includes('状态同步成功：SIM-000001'), '状态同步');
+    failNextSync = true;
+    await click('button', '同步状态', '.ant-drawer-open');
+    await assertDrawerFeedback('error', '状态同步失败：模拟同步失败');
+    await click('button', '同步状态', '.ant-drawer-open');
+    await until(() => evaluate(`document.querySelector('.ant-drawer-open')?.innerText.includes('状态同步成功：SIM-000001')`), 'Drawer 内状态同步成功');
     assert.equal(confirmations.length, beforeSync, '同步是只读操作，不得走 confirm');
-    await evaluate(`document.querySelector('.ant-drawer-close').click()`);
+    await closeDrawer();
 
     // 第二次创建模拟超时：UNKNOWN 显示待核查；202 不是成功，200 才关联结果。
     unknownNextCreate = true;
@@ -298,8 +412,10 @@ try {
     assert.equal((await bodyText()).includes('创建工单成功：SIM-000002'), false);
     assert.equal(await evaluate(`document.querySelector('.work-order-page').innerText.includes('SIM-000002')`), false);
 
+    recoverResolved = false;
+    const pageRecoveryCount = recoveries.length;
     await click('button', '恢复核查（只读）', '.work-order-page');
-    await until(() => recoveries.length === 1, '第一次恢复核查');
+    await until(() => recoveries.length === pageRecoveryCount + 1, '页面级第一次恢复核查');
     await until(async () => (await bodyText()).includes('结果仍待核查'), '202 仍待核查');
     assert.equal((await bodyText()).includes('恢复核查完成'), false, '202 不得当作成功');
     recoverResolved = true;
@@ -337,14 +453,14 @@ try {
         && actionItem.tool === item.tool), 'confirm 前必须有同会话同工具 action');
     }
     assert.deepEqual(confirmations.map((item) => item.tool), [
-      'work_order.create', 'work_order.accept', 'work_order.progress',
+      'work_order.create', 'work_order.accept', 'work_order.accept', 'work_order.progress',
       'work_order.complete', 'work_order.close', 'work_order.create',
     ]);
-    assert.equal(requests.filter((item) => item.method === 'POST' && item.path === '/api/agent/actions/confirm').length, 6);
+    assert.equal(requests.filter((item) => item.method === 'POST' && item.path === '/api/agent/actions/confirm').length, 7);
     assert.equal(requests.some((item) => ['PUT', 'PATCH', 'DELETE'].includes(item.method)), false);
     assert.deepEqual(unhandledApi, [], '所有 API 必须由 CDP 接管，真实 API/DB 写入为 0');
     assert.deepEqual(page.errors.filter(Boolean), []);
-    console.log('Work order CDP passed: query/detail/create/accept/progress/complete/close/sync/recover; pending first; close ID guard; 202 unresolved; no delete; real writes 0.');
+    console.log('Work order CDP passed: full flow; Drawer-visible error/UNKNOWN/recovery; transport timeout blocks reconfirm; stale detail cannot overwrite target; close ID guard; 202 unresolved; no delete; real writes 0.');
   }, { url: 'about:blank', port: 9336 });
 } finally {
   await vite.close();

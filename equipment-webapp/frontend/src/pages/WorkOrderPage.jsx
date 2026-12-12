@@ -132,6 +132,8 @@ export default function WorkOrderPage() {
   const [history, setHistory] = useState([]);
   const [unknown, setUnknown] = useState(null);
   const [recovering, setRecovering] = useState(false);
+  const detailRequestRef = useRef({ sequence: 0, targetId: null });
+  const drawerFeedbackRef = useRef(null);
 
   const loadOrders = async (override) => {
     const criteria = override || {
@@ -154,7 +156,19 @@ export default function WorkOrderPage() {
     loadOrders({});
   }, []);
 
+  useEffect(() => {
+    if (!drawerOpen || (!error && !notice && !unknown)) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      drawerFeedbackRef.current?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [drawerOpen, error, notice, unknown]);
+
   const readDetail = async (id, open = false) => {
+    const currentRequest = detailRequestRef.current;
+    if (!open && currentRequest.targetId !== id) return;
+    const sequence = currentRequest.sequence + 1;
+    detailRequestRef.current = { sequence, targetId: id };
     if (open) {
       setDrawerOpen(true);
       setDetailId(id);
@@ -162,17 +176,33 @@ export default function WorkOrderPage() {
     }
     setDetailLoading(true);
     setDetailError('');
+    const isCurrent = () => (
+      detailRequestRef.current.sequence === sequence && detailRequestRef.current.targetId === id
+    );
     try {
       const response = await fetchWorkOrder(id);
+      if (!isCurrent()) return;
       setSelected(response.data);
       setOrders((items) => items.map((item) => (
         item.externalWorkOrderId === id ? response.data : item
       )));
     } catch (requestError) {
-      setDetailError(`工单详情读取失败：${errorMessage(requestError)}`);
+      if (isCurrent()) setDetailError(`工单详情读取失败：${errorMessage(requestError)}`);
     } finally {
-      setDetailLoading(false);
+      if (isCurrent()) setDetailLoading(false);
     }
+  };
+
+  const closeDrawer = () => {
+    detailRequestRef.current = {
+      sequence: detailRequestRef.current.sequence + 1,
+      targetId: null,
+    };
+    setDrawerOpen(false);
+    setDetailId(null);
+    setSelected(null);
+    setDetailLoading(false);
+    setDetailError('');
   };
 
   const synchronize = async (id) => {
@@ -193,9 +223,14 @@ export default function WorkOrderPage() {
   };
 
   const openEditor = (action, order = null) => {
+    if (action !== 'create' && (
+      !order || order.externalWorkOrderId !== detailRequestRef.current.targetId
+    )) return;
     setEditor({ action, order, values: initialValues(action) });
     setPending(null);
     setActionError('');
+    setError('');
+    setNotice(null);
     setCloseId('');
   };
 
@@ -288,7 +323,18 @@ export default function WorkOrderPage() {
       setError(`${ACTIONS[editor.action].label}失败：${failure || '服务端未返回成功结果'}`);
       closeEditor();
     } catch (requestError) {
-      setActionError(`确认请求失败：${errorMessage(requestError)}。请勿重复发起业务操作。`);
+      const base = {
+        commandId: pending.args.commandId,
+        externalWorkOrderId: pending.args.externalWorkOrderId,
+        tool: pending.tool,
+        action: ACTIONS[editor.action].label,
+        observedAt: new Date().toISOString(),
+      };
+      const message = `确认请求无响应或失败：${errorMessage(requestError)}。工单可能已执行，不会自动重试；请通过只读恢复核查确认。`;
+      recordCommand({ ...base, status: 'UNKNOWN', message });
+      setUnknown({ ...base, message });
+      setNotice(null);
+      closeEditor();
     } finally {
       setActionBusy(false);
     }
@@ -344,14 +390,8 @@ export default function WorkOrderPage() {
   ];
 
   const detailHistory = history.filter((item) => item.externalWorkOrderId === selected?.externalWorkOrderId);
-
-  return (
-    <div className="work-order-page">
-      <Alert
-        type="warning" showIcon message="模拟适配器"
-        description="当前仅用于工单流程验证，不连接真实设备完整性平台。所有写操作均由服务端生成待确认操作，并在展示参数后由用户确认。"
-        style={{ marginBottom: 16 }}
-      />
+  const renderFeedback = () => (
+    <>
       {notice && <Alert type={notice.type} showIcon message={notice.message} closable onClose={() => setNotice(null)} style={{ marginBottom: 16 }} />}
       {error && <Alert type="error" showIcon message={error} closable onClose={() => setError('')} style={{ marginBottom: 16 }} />}
       {unknown && (
@@ -366,6 +406,17 @@ export default function WorkOrderPage() {
           )}
         />
       )}
+    </>
+  );
+
+  return (
+    <div className="work-order-page">
+      <Alert
+        type="warning" showIcon message="模拟适配器"
+        description="当前仅用于工单流程验证，不连接真实设备完整性平台。所有写操作均由服务端生成待确认操作，并在展示参数后由用户确认。"
+        style={{ marginBottom: 16 }}
+      />
+      {!drawerOpen && renderFeedback()}
 
       <Card
         title="工单列表"
@@ -393,8 +444,11 @@ export default function WorkOrderPage() {
 
       <Drawer
         title={`工单详情${detailId ? ` · ${detailId}` : ''}`} width={720}
-        open={drawerOpen} onClose={() => setDrawerOpen(false)} destroyOnClose={false}
+        open={drawerOpen} onClose={closeDrawer} destroyOnClose={false}
       >
+        <div ref={drawerFeedbackRef} className="work-order-drawer-feedback">
+          {drawerOpen && renderFeedback()}
+        </div>
         {detailError && <Alert type="error" showIcon message={detailError} style={{ marginBottom: 16 }} />}
         <Spin spinning={detailLoading}>
           {selected && (
