@@ -5,7 +5,7 @@ import { withPage, shotDir } from './helpers/edge.mjs';
 const pageUrl = process.env.APP_URL || 'http://127.0.0.1:5183/';
 const MENU_KEYS = [
   'pool', 'extract', 'master', 'verify', 'archive', 'stdlib', 'rules', 'logs',
-  'know', 'equipment-overview', 'analysis', 'review-tasks', 'flow', 'cockpit',
+  'know', 'equipment-overview', 'analysis', 'review-tasks', 'flow', 'cockpit', 'work-orders',
 ];
 const MODULE_LABELS = ['智能台账', '知识中心', '设备全景', '异常处置', '审核任务', '智能体工作台'];
 const LEDGER_KEYS = new Set(['pool', 'extract', 'master', 'verify', 'archive', 'stdlib', 'rules', 'logs']);
@@ -13,7 +13,7 @@ const PAGE_TITLES = {
   flow: '流程总览', cockpit: '总览驾驶舱', pool: '数据池', extract: '识别与抽取',
   master: '设备主数据', verify: '补齐与确认', archive: '入库与追溯', stdlib: '字段标准库',
   rules: '规则库', know: '知识中心', logs: '运行日志', 'equipment-overview': '设备全景',
-  analysis: '异常处置', 'review-tasks': '审核任务',
+  analysis: '异常处置', 'review-tasks': '审核任务', 'work-orders': '工单控制',
 };
 const PAGE_MARKERS = {
   flow: `document.body.innerText.includes('台账生成链路')`,
@@ -30,6 +30,7 @@ const PAGE_MARKERS = {
   'equipment-overview': `!!document.querySelector('.equipment-overview-id input')`,
   analysis: `!!document.querySelector('.analysis-page')`,
   'review-tasks': `!!document.querySelector('.review-tasks-page')`,
+  'work-orders': `!!document.querySelector('.work-order-page') && document.body.innerText.includes('模拟适配器')`,
 };
 
 await withPage(async (page) => {
@@ -149,28 +150,28 @@ await withPage(async (page) => {
 
   await page.send('Page.navigate', { url: pageUrl });
   for (let i = 0; i < 40; i++) {
-    if (await evaluate(`document.querySelectorAll('.app-sider .ant-menu-item').length`) >= 14) break;
+    if (await evaluate(`document.querySelectorAll('.app-sider .ant-menu-item').length`) >= 15) break;
     await wait(250);
   }
   await wait(800);
 
-  // 1. 六个一级模块符合平台结构，原有 14 个页面作为子页面完整保留。
+  // 1. 六个一级模块符合平台结构，15 个页面作为子页面完整保留。
   assert.deepEqual(await topLevelLabels(), MODULE_LABELS, '侧栏应显示六个平台一级模块');
   assert.equal(await evaluate(`document.querySelector('.logo-title').textContent`), '设备智能中枢');
   assert.equal(await evaluate(`document.querySelector('.logo-sub').textContent`), '设备完整性');
   const keys = await menuKeys();
-  assert.deepEqual(keys, MENU_KEYS, '两个子模块默认展开，14 个页面入口应全部可达');
+  assert.deepEqual(keys, MENU_KEYS, '两个子模块默认展开，15 个页面入口应全部可达');
   assert.ok(!keys.includes('upload'), '侧栏不应再有"资料上传"');
   assert.equal(keys.slice(0, 4).join(','), 'pool,extract,master,verify');
   assert.ok(keys.indexOf('pool') < keys.indexOf('extract'), '数据池应在识别与抽取上方');
   assert.equal(await evaluate(`document.body.innerText.includes('资料上传')`), false, '初始页面不应出现"资料上传"');
 
-  // 2. 折叠两个子模块，再按需展开并逐页打开全部 14 个真实页面。
+  // 2. 折叠两个子模块，再按需展开并逐页打开全部 15 个真实页面。
   await setModuleOpen('智能台账', false);
   await setModuleOpen('智能体工作台', false);
   const opened = [];
   for (const key of MENU_KEYS) {
-    const parent = LEDGER_KEYS.has(key) ? '智能台账' : ['flow', 'cockpit'].includes(key) ? '智能体工作台' : null;
+    const parent = LEDGER_KEYS.has(key) ? '智能台账' : ['flow', 'cockpit', 'work-orders'].includes(key) ? '智能体工作台' : null;
     if (parent) await setModuleOpen(parent, true);
     await evaluate(`document.querySelector('.app-sider [data-menu-id$="-${key}"]').click()`);
     await until(`document.querySelector('.page-title')?.textContent === ${JSON.stringify(PAGE_TITLES[key])}`, `${key} 页标题未加载`);
@@ -178,11 +179,11 @@ await withPage(async (page) => {
     assert.equal(await evaluate(`document.querySelector('.app-content').innerText.includes('页面渲染出错')`), false, `${key} 页面进入错误边界`);
     opened.push(key);
   }
-  assert.deepEqual(opened, MENU_KEYS, '折叠展开后仍必须进入全部 14 个页面');
+  assert.deepEqual(opened, MENU_KEYS, '折叠展开后仍必须进入全部 15 个页面');
 
   // 清除逐页浏览产生的批次上下文，再独立验证上传弹窗和数据池交互。
   await page.send('Page.navigate', { url: pageUrl });
-  await until(`document.querySelectorAll('.app-sider .ant-menu-item').length === 14`, '重新加载后菜单未就绪');
+  await until(`document.querySelectorAll('.app-sider .ant-menu-item').length === 15`, '重新加载后菜单未就绪');
   await wait(500);
 
   // 3. 新设备全景入口稳定，不触发任何写请求。

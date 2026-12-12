@@ -4,7 +4,7 @@ import {
   ApartmentOutlined, DashboardOutlined, ScanOutlined,
   DatabaseOutlined, TableOutlined, CheckCircleOutlined, HistoryOutlined,
   ProfileOutlined, SafetyCertificateOutlined, ReadOutlined, FileSearchOutlined,
-  RobotOutlined, DeploymentUnitOutlined, WarningOutlined, AuditOutlined,
+  RobotOutlined, DeploymentUnitOutlined, WarningOutlined, AuditOutlined, ControlOutlined,
 } from '@ant-design/icons';
 
 import FlowPage from './pages/FlowPage';
@@ -22,6 +22,7 @@ import KnowPage from './pages/KnowPage';
 import EquipmentOverviewPage from './pages/EquipmentOverviewPage';
 import AnalysisPage from './pages/AnalysisPage';
 import ReviewTasksPage from './pages/ReviewTasksPage';
+import WorkOrderPage from './pages/WorkOrderPage';
 import LogsPage from './pages/LogsPage';
 import AgentPanel from './components/AgentPanel';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -50,6 +51,7 @@ const MENU = [
     key: 'workbench', label: '智能体工作台', icon: <RobotOutlined />, children: [
       { key: 'flow', label: '流程总览', icon: <ApartmentOutlined /> },
       { key: 'cockpit', label: '总览驾驶舱', icon: <DashboardOutlined /> },
+      { key: 'work-orders', label: '工单控制', icon: <ControlOutlined /> },
     ],
   },
 ];
@@ -69,6 +71,7 @@ const TITLES = {
   'equipment-overview': ['设备全景', '查看受限设备主对象与外部系统编码映射'],
   analysis: ['异常处置', '登记异常、核验证据与案例、生成带引用建议并完成人工处置'],
   'review-tasks': ['审核任务', '审核建议版本、管理平台内部草稿并记录执行反馈'],
+  'work-orders': ['工单控制', '模拟适配器全流程验证；写入必须先暂存并由用户确认'],
 };
 
 export default function App() {
@@ -167,6 +170,7 @@ export default function App() {
       case 'equipment-overview': return <EquipmentOverviewPage />;
       case 'analysis': return <AnalysisPage />;
       case 'review-tasks': return <ReviewTasksPage />;
+      case 'work-orders': return <WorkOrderPage />;
       default: return <CockpitPage onGo={go} />;
     }
   };

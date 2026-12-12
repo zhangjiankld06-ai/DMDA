@@ -305,6 +305,28 @@ export function completeBusinessDraft(id, body) {
   return api.post(`/review/drafts/${id}/complete`, body);
 }
 
+// ==================== 工单控制（模拟适配器） ====================
+export function fetchWorkOrders(params = {}) {
+  return api.get('/work-orders', { params });
+}
+export function fetchWorkOrder(id) {
+  return api.get(`/work-orders/${encodeURIComponent(id)}`);
+}
+export function syncWorkOrder(id) {
+  return api.post(`/work-orders/${encodeURIComponent(id)}/sync`);
+}
+/** 只读恢复核查；202 表示结果仍未知，不代表执行成功。 */
+export function recoverWorkOrderCommand(commandId) {
+  return api.post(`/work-orders/commands/${encodeURIComponent(commandId)}/recover`);
+}
+/** 写操作只创建服务端 pending，不在这里直接执行。 */
+export function workOrderAction(sessionId, tool, args) {
+  return api.post(`/work-orders/actions/${encodeURIComponent(tool)}`, { sessionId, args });
+}
+export function confirmWorkOrderAction(sessionId, actionId) {
+  return agentConfirmAction(sessionId, actionId);
+}
+
 // ==================== 智能体 ====================
 export function agentChat(sessionId, message, templateCode) {
   return api.post('/agent/chat', { sessionId, message, templateCode });
