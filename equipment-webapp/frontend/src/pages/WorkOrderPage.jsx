@@ -330,7 +330,27 @@ export default function WorkOrderPage() {
         action: ACTIONS[editor.action].label,
         observedAt: new Date().toISOString(),
       };
-      const message = `确认请求无响应或失败：${errorMessage(requestError)}。工单可能已执行，不会自动重试；请通过只读恢复核查确认。`;
+      const httpResponse = requestError.response;
+      if (httpResponse) {
+        const httpStatus = httpResponse.status;
+        if (httpStatus === 409 && httpResponse.data?.pendingAction?.status === 'UNKNOWN') {
+          const message = `服务端返回结果待核查（HTTP 409）：${errorMessage(requestError)}。不会自动重试；请通过只读恢复核查确认。`;
+          recordCommand({ ...base, status: 'UNKNOWN', message });
+          setUnknown({ ...base, message });
+          setNotice(null);
+          closeEditor();
+          return;
+        }
+        const message = `确认请求失败（HTTP ${httpStatus}）：${errorMessage(requestError)}`;
+        if (httpStatus === 410) {
+          setError(message);
+          closeEditor();
+        } else {
+          setActionError(message);
+        }
+        return;
+      }
+      const message = `确认请求无响应或超时：${errorMessage(requestError)}。工单可能已执行，不会自动重试；请通过只读恢复核查确认。`;
       recordCommand({ ...base, status: 'UNKNOWN', message });
       setUnknown({ ...base, message });
       setNotice(null);

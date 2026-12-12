@@ -31,6 +31,7 @@ try {
   let failNextSync = false;
   let failNextConfirmResult = false;
   let failNextConfirmTransport = false;
+  let nextConfirmHttpError = null;
   let unknownNextCreate = false;
   let recoverResolved = false;
   let delayedDetailId = null;
@@ -138,6 +139,12 @@ try {
         const tool = pending.tool;
         confirmations.push({ actionId, tool, payload });
         const commandId = pending.args.commandId;
+        if (nextConfirmHttpError) {
+          const httpError = nextConfirmHttpError;
+          nextConfirmHttpError = null;
+          await fulfill(httpError.body, httpError.status);
+          return true;
+        }
         if (failNextConfirmTransport) {
           failNextConfirmTransport = false;
           await fail('TimedOut');
@@ -159,6 +166,11 @@ try {
         const order = addOrder(id, current?.deviceExternalCode || pending.args.deviceExternalCode,
           nextStatusFor(tool), current?.title || pending.args.title, commandId);
         await fulfill({ actionId, tool, status: 'SUCCESS', result: JSON.stringify(resultFor(order, commandId)) });
+        return true;
+      }
+      if (method === 'POST' && path === '/api/agent/actions/cancel') {
+        assert.ok(pendingActions.has(payload.actionId), `取消前必须存在 pending：${payload.actionId}`);
+        await fulfill({ actionId: payload.actionId, status: 'CANCELLED' });
         return true;
       }
       const recover = path.match(/^\/api\/work-orders\/commands\/([^/]+)\/recover$/);
@@ -285,6 +297,16 @@ try {
     const createFields = (device = 'P-101', title = '检修原油泵') => ({
       设备编码: device, 工单标题: title, 作业内容: '检查机械密封', 工单类型: 'REPAIR', 专业: 'MECHANICAL',
     });
+    const createPending = async (title) => {
+      await click('button', '创建工单', '.work-order-page');
+      for (const [label, value] of Object.entries(createFields('P-103', title))) await setField(label, value);
+      await click('button', '提交待确认', '.ant-modal-wrap:not([style*="display: none"]) .ant-modal');
+      await until(() => evaluate(`document.querySelector('.work-order-pending')?.dataset.tool === 'work_order.create'`), `${title} pending`);
+      return evaluate(`document.querySelector('.work-order-pending').dataset.actionId`);
+    };
+    const activeModalText = () => evaluate(`document.querySelector('.ant-modal-wrap:not([style*="display: none"]) .ant-modal')?.innerText || ''`);
+    const visibleRecoveryCount = () => evaluate(`[...document.querySelectorAll('button')]
+      .filter((el) => el.offsetParent !== null && el.textContent.trim() === '恢复核查（只读）').length`);
 
     await page.send('Page.navigate', { url: origin });
     await until(() => evaluate(`document.body.innerText.includes('设备智能中枢')`), '应用渲染');
@@ -422,6 +444,71 @@ try {
     await click('button', '恢复核查（只读）', '.work-order-page');
     await until(async () => (await bodyText()).includes('恢复核查完成：SIM-000002'), '恢复核查关联结果');
 
+    // 410 是明确过期：展示服务端语义、清除 pending，并允许重新发起，不进入恢复。
+    const expiredActionId = await createPending('过期工单');
+    nextConfirmHttpError = { status: 410, body: { message: '待确认操作已过期' } };
+    await confirmAction();
+    await until(() => evaluate(`document.querySelector('.work-order-page').innerText.includes('HTTP 410')`), '410 明确错误');
+    const expiredText = await evaluate(`document.querySelector('.work-order-page').innerText`);
+    assert.match(expiredText, /待确认操作已过期/);
+    assert.doesNotMatch(expiredText, /可能已执行|结果待核查/);
+    assert.equal(await visibleRecoveryCount(), 0);
+    assert.equal(await evaluate(`!!document.querySelector('.work-order-pending')`), false);
+
+    // 403 即使响应含 UNKNOWN 字段也不是 409 恢复契约，必须展示权限语义。
+    const forbiddenActionId = await createPending('权限拒绝工单');
+    assert.notEqual(forbiddenActionId, expiredActionId, '410 后应能创建新 pending');
+    nextConfirmHttpError = {
+      status: 403,
+      body: { message: '无权限确认工单', pendingAction: { status: 'UNKNOWN' } },
+    };
+    await click('button', '确认执行', '.ant-modal-wrap:not([style*="display: none"]) .ant-modal');
+    await until(async () => (await activeModalText()).includes('无权限确认工单'), '403 服务端语义');
+    const forbiddenText = await activeModalText();
+    assert.match(forbiddenText, /HTTP 403/);
+    assert.doesNotMatch(forbiddenText, /可能已执行|结果待核查/);
+    assert.equal(await visibleRecoveryCount(), 0);
+    assert.equal(await evaluate(`document.querySelector('.work-order-pending')?.dataset.actionId`), forbiddenActionId);
+    await click('button', '取消操作', '.ant-modal-wrap:not([style*="display: none"]) .ant-modal');
+    await until(() => evaluate(`!document.querySelector('.work-order-pending')`), '403 后取消本地 pending');
+
+    // 普通 409 是明确冲突；只有响应体明确 pendingAction.status=UNKNOWN 才允许恢复。
+    await createPending('明确冲突工单');
+    nextConfirmHttpError = {
+      status: 409,
+      body: { message: '待确认操作已处理或已取消', pendingAction: { status: 'FAILED' } },
+    };
+    await click('button', '确认执行', '.ant-modal-wrap:not([style*="display: none"]) .ant-modal');
+    await until(async () => (await activeModalText()).includes('待确认操作已处理或已取消'), '409 明确冲突');
+    const conflictText = await activeModalText();
+    assert.match(conflictText, /HTTP 409/);
+    assert.doesNotMatch(conflictText, /可能已执行|结果待核查/);
+    assert.equal(await visibleRecoveryCount(), 0);
+    await click('button', '取消操作', '.ant-modal-wrap:not([style*="display: none"]) .ant-modal');
+    await until(() => evaluate(`!document.querySelector('.work-order-pending')`), '409 后取消本地 pending');
+
+    const conflictUnknownActionId = await createPending('冲突待核查工单');
+    const conflictUnknownCommandId = pendingActions.get(conflictUnknownActionId).args.commandId;
+    nextConfirmHttpError = {
+      status: 409,
+      body: { message: '服务端命令结果仍未知', pendingAction: { status: 'UNKNOWN' } },
+    };
+    await confirmAction();
+    await until(() => evaluate(`document.querySelector('.work-order-page').innerText.includes('服务端命令结果仍未知')`), '409 UNKNOWN 服务端语义');
+    const conflictUnknownText = await evaluate(`document.querySelector('.work-order-page').innerText`);
+    assert.match(conflictUnknownText, /结果待核查/);
+    assert.match(conflictUnknownText, new RegExp(conflictUnknownCommandId));
+    assert.doesNotMatch(conflictUnknownText, /确认请求无响应/);
+    assert.equal(await visibleRecoveryCount(), 1);
+    recoverResolved = false;
+    const conflictRecoveryCount = recoveries.length;
+    await click('button', '恢复核查（只读）', '.work-order-page');
+    await until(() => recoveries.length === conflictRecoveryCount + 1, '409 UNKNOWN 恢复');
+    await until(async () => (await bodyText()).includes('结果仍待核查'), '409 UNKNOWN 首次恢复仍为 202');
+    recoverResolved = true;
+    await click('button', '恢复核查（只读）', '.work-order-page');
+    await until(async () => (await bodyText()).includes('恢复核查完成：SIM-000002'), '409 UNKNOWN 恢复完成');
+
     // 无删除/作废入口；浏览器不能提供 commandId，confirm 只能提交会话和 actionId。
     const forbiddenButtons = await evaluate(`[...document.querySelectorAll('button')].map((b) => b.textContent.trim()).filter((t) => t.includes('删除') || t.includes('作废'))`);
     assert.deepEqual(forbiddenButtons, []);
@@ -455,12 +542,13 @@ try {
     assert.deepEqual(confirmations.map((item) => item.tool), [
       'work_order.create', 'work_order.accept', 'work_order.accept', 'work_order.progress',
       'work_order.complete', 'work_order.close', 'work_order.create',
+      'work_order.create', 'work_order.create', 'work_order.create', 'work_order.create',
     ]);
-    assert.equal(requests.filter((item) => item.method === 'POST' && item.path === '/api/agent/actions/confirm').length, 7);
+    assert.equal(requests.filter((item) => item.method === 'POST' && item.path === '/api/agent/actions/confirm').length, 11);
     assert.equal(requests.some((item) => ['PUT', 'PATCH', 'DELETE'].includes(item.method)), false);
     assert.deepEqual(unhandledApi, [], '所有 API 必须由 CDP 接管，真实 API/DB 写入为 0');
     assert.deepEqual(page.errors.filter(Boolean), []);
-    console.log('Work order CDP passed: full flow; Drawer-visible error/UNKNOWN/recovery; transport timeout blocks reconfirm; stale detail cannot overwrite target; close ID guard; 202 unresolved; no delete; real writes 0.');
+    console.log('Work order CDP passed: full flow; network-only UNKNOWN; HTTP 403/409/410 keep server semantics; 410 restart and 409 UNKNOWN recovery; Drawer visibility and stale-detail guards; no delete; real writes 0.');
   }, { url: 'about:blank', port: 9336 });
 } finally {
   await vite.close();
