@@ -1,3 +1,4 @@
+import { confidenceOf, thresholdOf } from './recognitionConfidence.js';
 import React, { useEffect, useState } from 'react';
 import {
   Card, Table, Button, Tag, Space, Empty, Alert, Input, Progress, message,
@@ -19,26 +20,6 @@ const TYPE_CN = {
   text: '文本', code: '编码', number: '数值', integer: '整数',
   date: '日期', dictionary: '字典值',
 };
-
-const DEFAULT_CONFIDENCE_THRESHOLD = 0.8;
-
-function thresholdOf(result) {
-  const value = Number(result?.lowConfidenceThreshold);
-  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULT_CONFIDENCE_THRESHOLD;
-}
-
-function confidenceOf(value, threshold) {
-  const numeric = (typeof value === 'number' || (typeof value === 'string' && value.trim() !== ''))
-    ? Number(value) : NaN;
-  if (!Number.isFinite(numeric) || numeric < 0 || numeric > 1) {
-    return { state: 'unknown', percent: '未评估', needsReview: true, label: '未评估 · 需核对' };
-  }
-  const percent = `${Math.round(numeric * 100)}%`;
-  if (numeric < threshold) {
-    return { state: 'low', percent, needsReview: true, label: '低置信 · 需核对' };
-  }
-  return { state: 'high', percent, needsReview: false, label: '' };
-}
 
 function confidenceSummary(result) {
   const threshold = thresholdOf(result);

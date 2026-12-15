@@ -6,6 +6,9 @@ import react from '@vitejs/plugin-react';
 // 避免浏览器跨域(CORS)问题 —— 上线后由 Nginx 承担同样的角色
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: { input: { app: 'index.html', pilot: 'pilot.html' } },
+  },
   server: {
     port: 5173,
     proxy: {

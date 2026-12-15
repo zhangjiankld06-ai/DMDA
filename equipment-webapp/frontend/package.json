@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:pilot": "node scripts/build-pilot.mjs",
+    "test:pilot": "node --test tests/pilot.test.mjs && npm run build:pilot && node --experimental-websocket --test tests/pilot-ui.test.mjs",
     "preview": "vite preview",
     "test:recognition": "npm run build -- --emptyOutDir=false && node --test tests/recognition-review.cdp.test.mjs tests/word-upload.cdp.test.mjs"
   },

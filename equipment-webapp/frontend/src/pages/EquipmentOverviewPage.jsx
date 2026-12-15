@@ -47,7 +47,8 @@ export default function EquipmentOverviewPage() {
 
   return (
     <div className="equipment-overview" style={{ maxWidth: '100%', minWidth: 0 }}>
-      <Card title="设备全景查询" style={{ marginBottom: 16 }}>
+      <Card title="设备全景查询" style={{ marginBottom: 16 }}
+        extra={<Button href="./pilot.html" target="_blank" rel="noopener">设备档案试点（本地样例）</Button>}>
         <Space wrap>
           <InputNumber
             className="equipment-overview-id"
