@@ -1,0 +1,13 @@
+.preview-loading { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 36px; color: #536882 }
+.preview-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 4px 0 18px }
+.preview-heading h3 { margin: 0 0 5px; font-size: 16px; color: #1d3452 }
+.preview-caption { font-size: 13px; color: #546982; line-height: 1.6 }
+.preview-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 13px; color: #526479 }
+.preview-stats strong { margin-left: 5px; font-size: 19px; font-variant-numeric: tabular-nums; color: #15355a }
+.ledger-preview .ant-table-tbody > tr > td { padding: 11px 12px; font-variant-numeric: tabular-nums }
+.ledger-preview .preview-caption { font-size: 12px }
+.ledger-preview .ant-tag { margin: 0 }
+.ledger-preview .target { font-family: Consolas, monospace; color: #516981 }
+.ledger-preview .explain { margin-top: 14px; font-size: 13px; color: #526479 }
+.ledger-preview .flagged { color: #a34a05 }
+.ledger-preview .candidate { font-weight: 600; color: #114f9b }

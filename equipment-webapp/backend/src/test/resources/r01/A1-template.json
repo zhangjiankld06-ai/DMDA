@@ -1,0 +1,61 @@
+{
+  "source": "P1_DEMO",
+  "templateId": "TPL-PUMP",
+  "templateVersion": "R01-V1",
+  "equipmentIds": [
+    "101",
+    "102"
+  ],
+  "fields": [
+    {
+      "featureId": "PUMP-Q",
+      "code": "Q",
+      "target": "T_Q",
+      "name": "额定流量",
+      "unit": "m³/h",
+      "kind": "number",
+      "length": 12,
+      "digits": 1
+    },
+    {
+      "featureId": "PUMP-H",
+      "code": "H",
+      "target": "T_H",
+      "name": "额定扬程",
+      "unit": "m",
+      "kind": "number",
+      "length": 12,
+      "digits": 1
+    },
+    {
+      "featureId": "PUMP-P",
+      "code": "P",
+      "target": "T_P",
+      "name": "电机功率",
+      "unit": "kW",
+      "kind": "number",
+      "length": 12,
+      "digits": 2
+    },
+    {
+      "featureId": "PUMP-N",
+      "code": "N",
+      "target": "T_N",
+      "name": "额定转速",
+      "unit": "r/min",
+      "kind": "number",
+      "length": 12,
+      "digits": 0
+    },
+    {
+      "featureId": "PUMP-EFF",
+      "code": "EFF",
+      "target": "T_EFF",
+      "name": "额定效率",
+      "unit": "%",
+      "kind": "number",
+      "length": 12,
+      "digits": 1
+    }
+  ]
+}

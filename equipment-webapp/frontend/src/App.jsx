@@ -30,6 +30,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { fetchDrafts } from './api';
 
 const { Header, Sider, Content } = Layout;
+const previewOnly = import.meta.env.VITE_DMDA_R01 === 'true';
 
 const MENU = [
   {
@@ -78,7 +79,7 @@ const TITLES = {
 };
 
 export default function App() {
-  const openArchives = window.location.hash === '#equipment-archives';
+  const openArchives = previewOnly || window.location.hash === '#equipment-archives';
   const [page, setPage] = useState(openArchives ? 'equipment-archives' : 'cockpit');
   const [openModules, setOpenModules] = useState(['ledger', 'workbench']);
   const [batchId, setBatchId] = useState(null);
@@ -114,6 +115,7 @@ export default function App() {
 
   // 待确认草案数：挂载时 + 每次切页时刷新，用于菜单徽标
   useEffect(() => {
+    if (previewOnly) return;
     fetchDrafts('pending')
       .then((r) => setPendingDrafts((r.data || []).length))
       .catch(() => {});
@@ -198,7 +200,7 @@ export default function App() {
           openKeys={openModules}
           onOpenChange={setOpenModules}
           onClick={(e) => go(e.key)}
-          items={menuWithBadge}
+          items={previewOnly ? MENU.filter(item => item.key === 'equipment-archives') : menuWithBadge}
           style={{ borderInlineEnd: 'none', maxHeight: 'calc(100vh - 76px)', overflowY: 'auto' }}
         />
       </Sider>
@@ -211,13 +213,13 @@ export default function App() {
           </div>
           <div>
             {batchId && <Tag color="blue">当前批次 #{batchId}</Tag>}
-            <Button
+            {previewOnly ? <Tag color="blue">R01 · 演示数据 · 仅预览 · 未入库</Tag> : <Button
               type={agentOpen ? 'primary' : 'default'}
               icon={<RobotOutlined />}
               onClick={() => setAgentOpen(!agentOpen)}
             >
               智能体
-            </Button>
+            </Button>}
           </div>
         </Header>
 
@@ -239,14 +241,14 @@ export default function App() {
       </Layout>
 
       {/* 资料上传弹窗：常驻挂载（不随关闭销毁），所以上传结果/压缩包清单在再次打开时还在 */}
-      <UploadModal open={uploadOpen} onClose={closeUpload} busy={uploadBusy}>
+      {!previewOnly && <UploadModal open={uploadOpen} onClose={closeUpload} busy={uploadBusy}>
         <UploadPage
           open={uploadOpen}
           onBusyChange={setUploadBusy}
           onUploaded={(id) => setBatchId(id)}
           onGo={goFromUpload}
         />
-      </UploadModal>
+      </UploadModal>}
     </Layout>
   );
 }

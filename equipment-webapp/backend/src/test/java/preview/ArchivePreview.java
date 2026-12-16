@@ -19,9 +19,17 @@ import java.nio.file.Path;
 @EntityScan(basePackageClasses = PlatformAuditLog.class)
 @EnableJpaRepositories(basePackageClasses = PlatformAuditLogRepository.class)
 @Import({ArchiveController.class, ArchiveService.class, JdbcArchiveSource.class, PlatformAccessService.class,
-    PlatformRequestContext.class, PlatformAuditService.class, ConfiguredIdentityProvider.class})
+    PlatformRequestContext.class, PlatformAuditService.class, ConfiguredIdentityProvider.class,
+    LedgerPreviewConfig.class})
 public class ArchivePreview {
     public static void main(String[] args) {
+        if (args.length == 1 && "--r01".equals(args[0])) {
+            SpringApplication.run(ArchivePreview.class, "--spring.config.location=classpath:/archive-preview.properties",
+                "--dmda.r01.enabled=true", "--server.address=127.0.0.1", "--server.port=18162",
+                "--spring.datasource.url=jdbc:h2:mem:r01_preview;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
+                "--spring.web.resources.static-locations=file:../output/r01-ui/");
+            return;
+        }
         String database = "../output/archive-preview/dmda";
         boolean existing = Files.exists(Path.of(database + ".mv.db"));
         SpringApplication.run(ArchivePreview.class, "--spring.config.location=classpath:/archive-preview.properties",

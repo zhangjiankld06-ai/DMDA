@@ -6,6 +6,9 @@ import {
 import { ArrowLeftOutlined, FileSearchOutlined, ReloadOutlined } from '@ant-design/icons';
 import { fetchArchive, saveArchiveReview, searchArchives } from '../api';
 import { confidenceOf } from '../components/recognitionConfidence';
+import LedgerPreview from '../components/LedgerPreview';
+
+const previewOnly = import.meta.env.VITE_DMDA_R01 === 'true';
 
 const labels = ['设备图纸或说明书', '设计选型', '采购制造', '安装调试与验收', '维护手册', '工程资料'];
 const display = value => value === '' || value == null ? '—' : value;
@@ -127,13 +130,15 @@ function Detail({ id, back }) {
   const [error, showError] = useState('');
   const [saving, setSaving] = useState(false);
   const [load, reload] = useState(0);
-  const [tab, select] = useState('fields');
+  const [tab, select] = useState(previewOnly ? 'preview' : 'fields');
   const [receipt, saved] = useState(null);
   useEffect(() => {
     const request = new AbortController();
     setData(null);
     showError('');
-    fetchArchive(id, request.signal).then(r => setData(r.data)).catch(e => {
+    fetchArchive(id, request.signal).then(r => {
+      if (!request.signal.aborted) setData(r.data);
+    }).catch(e => {
       if (!request.signal.aborted) showError(errorOf(e));
     });
     return () => request.abort();
@@ -141,11 +146,11 @@ function Detail({ id, back }) {
   const d = data?.device;
   return <Space direction="vertical" size={16} style={wide}>
     <Space>
-      <Button icon={<ArrowLeftOutlined />} disabled={saving} onClick={back}>返回设备列表</Button>
+      <Button aria-label="返回设备列表" icon={<ArrowLeftOutlined />} disabled={saving} onClick={back}>返回设备列表</Button>
       <Button icon={<ReloadOutlined />} disabled={saving} onClick={() => {
         saved(null); reload(v => v + 1);
       }}>重新读取识别结果</Button>
-      <Typography.Text type="secondary">返回或重新读取会清空尚未保存的核对内容</Typography.Text>
+      {!previewOnly && <Typography.Text type="secondary">返回或重新读取会清空尚未保存的核对内容</Typography.Text>}
     </Space>
     {receipt && <Alert showIcon type="success" message={'核对单已保存至 DMDA · 第 ' + receipt.number + ' 次核对'} />}
     {error ? <Alert type="error" message={error} /> : !d ? <Spin /> : <>
@@ -158,7 +163,9 @@ function Detail({ id, back }) {
       </Card>
       <Card styles={{ body: { paddingTop: 4 } }}>
         <Tabs activeKey={tab} onChange={select} items={[
-          { key: 'fields', label: '技术参数与智能补档', children:
+          previewOnly ? { key: 'preview', label: '台账草稿预览', children:
+            <LedgerPreview device={d} evidence={f => <Evidence field={f} />} /> }
+          : { key: 'fields', label: '技术参数与智能补档', children:
             <Review detail={data} saving={saving} setSaving={setSaving} onSaved={r => {
               saved(r); select('history'); reload(v => v + 1);
             }} /> },
@@ -187,13 +194,15 @@ export default function EquipmentArchivePage() {
     const request = new AbortController();
     showError('');
     setResult(null);
-    searchArchives(filter.keyword, filter.page, request.signal).then(r => setResult(r.data)).catch(e => {
+    searchArchives(filter.keyword, filter.page, request.signal).then(r => {
+      if (!request.signal.aborted) setResult(r.data);
+    }).catch(e => {
       if (!request.signal.aborted) showError(errorOf(e));
     });
     return () => request.abort();
   }, [filter]);
   if (id) return <Detail key={id} id={id} back={() => choose(null)} />;
-  return <Card className="equipment-archives" title="一机一档" extra={<Button href="./pilot.html" target="_blank" rel="noopener">离线样例</Button>}>
+  return <Card className="equipment-archives" title="一机一档" extra={!previewOnly && <Button href="./pilot.html" target="_blank" rel="noopener">离线样例</Button>}>
     <Space direction="vertical" size={16} style={wide}>
       <Space wrap>
         <Input.Search allowClear defaultValue={filter.keyword} style={{ width: 350 }} placeholder="设备编码、名称或位号"

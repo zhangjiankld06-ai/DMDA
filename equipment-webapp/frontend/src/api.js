@@ -26,6 +26,8 @@ export function fetchEquipmentOverview(id) {
 export const searchArchives = (keyword, page, signal) =>
   api.get('/archives', { params: { keyword, page }, signal });
 export const fetchArchive = (id, signal) => api.get(`/archives/${id}`, { signal });
+export const fetchLedgerPreview = (id, signal) =>
+  api.get(`/archives/${id}/ledger-preview`, { signal, timeout: 15000 });
 export const saveArchiveReview = (id, submission) => api.post(`/archives/${id}/reviews`, submission);
 
 // ==================== 台账业务 ====================
