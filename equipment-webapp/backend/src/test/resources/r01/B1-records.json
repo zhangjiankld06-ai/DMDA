@@ -1,0 +1,191 @@
+{
+  "description": "完全合成。visible 仅模拟服务端来源权限，前端不得传入。",
+  "records": [
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "101",
+      "eventId": "EV-01",
+      "type": "DEFECT",
+      "recordId": "D-01",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "phenomenon": "运行时有间歇异响",
+        "suspectedCause": "待核实",
+        "advice": "建议检查联轴器"
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "101",
+      "eventId": "EV-01",
+      "type": "ORDER",
+      "recordId": "W-01",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "workBillNo": "WB-001",
+        "executed": "更换密封圈",
+        "usage": [
+          {
+            "materialCode": "000017",
+            "materialName": "密封圈",
+            "consumption": "1",
+            "unit": "件"
+          }
+        ],
+        "status": "已完工"
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "101",
+      "eventId": "EV-01",
+      "type": "REPORT",
+      "recordId": "R-01",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "confirmedCause": "密封圈磨损",
+        "acceptance": "复测异响消失",
+        "page": 3
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "101",
+      "eventId": "EV-02",
+      "type": "DEFECT",
+      "recordId": "D-02",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "phenomenon": "复查时出现渗漏",
+        "suspectedCause": "疑似装配偏差"
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "101",
+      "eventId": "EV-02",
+      "type": "ORDER",
+      "recordId": "W-02",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "workBillNo": "WB-002",
+        "executed": "复核安装记录",
+        "usage": [
+          {
+            "materialCode": null,
+            "materialName": "垫片",
+            "consumption": "0",
+            "unit": "件"
+          }
+        ],
+        "status": "处理中"
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "101",
+      "eventId": "EV-02",
+      "type": "REPORT",
+      "recordId": "R-02",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "confirmedCause": "材料老化",
+        "page": 1
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "101",
+      "eventId": "EV-02",
+      "type": "REPORT",
+      "recordId": "R-03",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "confirmedCause": "安装偏差",
+        "page": 2
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "101",
+      "eventId": "EV-03",
+      "type": "DEFECT",
+      "recordId": "D-03",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "phenomenon": "巡检读数波动",
+        "suspectedCause": "可能为仪表问题",
+        "advice": "建议复测"
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "102",
+      "eventId": "EV-01",
+      "type": "ORDER",
+      "recordId": "W-04",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "workBillNo": "WB-001",
+        "executed": "二线复查"
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "105",
+      "eventId": "EV-01",
+      "type": "DEFECT",
+      "recordId": "D-05",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "phenomenon": "DENY_EQUIPMENT"
+      }
+    },
+    {
+      "source": "OTHER",
+      "equipmentId": "101",
+      "eventId": "EV-01",
+      "type": "REPORT",
+      "recordId": "R-05",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "confirmedCause": "DENY_SOURCE"
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "101",
+      "eventId": "EV-01",
+      "type": "REPORT",
+      "recordId": "R-06",
+      "version": "1",
+      "visible": false,
+      "fields": {
+        "confirmedCause": "DENY_DOCUMENT"
+      }
+    },
+    {
+      "source": "P1_DEMO",
+      "equipmentId": "101",
+      "eventId": null,
+      "type": "REPORT",
+      "recordId": "R-07",
+      "version": "1",
+      "visible": true,
+      "fields": {
+        "confirmedCause": "NO_EVENT"
+      }
+    }
+  ]
+}

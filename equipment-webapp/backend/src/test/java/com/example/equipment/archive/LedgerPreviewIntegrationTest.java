@@ -2,6 +2,9 @@ package com.example.equipment.archive;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.example.equipment.platform.access.PlatformAccessService;
+import com.example.equipment.platform.audit.PlatformAuditService;
+import org.springframework.web.server.ResponseStatusException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -34,6 +37,17 @@ class LedgerPreviewIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
+    @Autowired ArchiveSource source;
+    @Autowired PlatformAuditService audit;
+    @Autowired LedgerTemplateProvider templates;
+
+    @Test void anonymousUserCannotReadDraft() {
+        var service = new ArchiveService(source, new PlatformAccessService(() -> null), audit, db, json);
+        var controller = new LedgerPreviewController(service, java.util.Optional.of(templates));
+        var denied = org.junit.jupiter.api.Assertions.assertThrows(ResponseStatusException.class,
+            () -> controller.preview(1));
+        assertThat(denied.getStatusCode().value()).isEqualTo(403);
+    }
 
     @Test void disabledByDefaultAndNeverAcceptsSubmission() throws Exception {
         new ApplicationContextRunner().withUserConfiguration(LedgerPreviewConfig.class,
@@ -109,6 +123,16 @@ class LedgerPreviewIntegrationTest {
         assertThat(fields.at("/1/reason").asText()).isEqualTo("UNIT_MISMATCH");
         assertThat(fields.at("/2/detected").isNull()).isTrue();
         assertThat(fields.toString()).doesNotContain("DOC-03", "ACCEPT", "MOTOR");
+    }
+
+    @Test void rejectsExcessScaleBeforeNumbersCanBeRounded() throws Exception {
+        for (String value : List.of("31.200000000000000001", "31.20")) {
+            db.update("UPDATE recognition_result SET fields_json=? WHERE id=41",
+                "{\"额定扬程\":" + value + "}");
+            var field = preview(1).at("/fields/1");
+            assertThat(field.get("detected").asText()).isEqualTo(value);
+            assertThat(field.get("reason").asText()).isEqualTo("INVALID_VALUE");
+        }
     }
 
     @Test void usesLiveLocalRecognitionIncludingZeroWithoutSelectingFirstSheetRow() throws Exception {

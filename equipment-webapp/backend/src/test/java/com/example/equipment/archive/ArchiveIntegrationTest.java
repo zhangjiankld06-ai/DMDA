@@ -39,6 +39,12 @@ class ArchiveIntegrationTest {
             .andReturn().getResponse().getContentAsByteArray());
     }
 
+    @Test void demoEndpointsAreAbsentOnTheNormalArchiveService() throws Exception {
+        mvc.perform(get("/api/archives/1/ledger-preview")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/knowledge/extraction-preview").param("equipmentId", "101")
+            .param("eventId", "EV-01")).andExpect(status().isNotFound());
+    }
+
     @Test void scopesSearchAndDetailsBeforeReturningAnyData() throws Exception {
         JsonNode devices = getJson("?keyword=p-101a").get("items");
         assertThat(devices.size()).isEqualTo(2);

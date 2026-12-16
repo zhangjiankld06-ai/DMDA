@@ -31,6 +31,7 @@ import { fetchDrafts } from './api';
 
 const { Header, Sider, Content } = Layout;
 const previewOnly = import.meta.env.VITE_DMDA_R01 === 'true';
+const previewRoute = () => window.location.hash === '#knowledge-preview' ? 'know' : 'equipment-archives';
 
 const MENU = [
   {
@@ -80,12 +81,19 @@ const TITLES = {
 
 export default function App() {
   const openArchives = previewOnly || window.location.hash === '#equipment-archives';
-  const [page, setPage] = useState(openArchives ? 'equipment-archives' : 'cockpit');
+  const [page, setPage] = useState(previewOnly ? previewRoute() : openArchives ? 'equipment-archives' : 'cockpit');
+  useEffect(() => {
+    if (!previewOnly) return;
+    const navigate = () => setPage(previewRoute());
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
+  }, []);
   const [openModules, setOpenModules] = useState(['ledger', 'workbench']);
   const [batchId, setBatchId] = useState(null);
   const [currentTemplateCode, setCurrentTemplateCode] = useState(null);
   const [agentOpen, setAgentOpen] = useState(!openArchives);
   const [knowledgeEquipmentId, setKnowledgeEquipmentIdState] = useState(() => {
+    if (previewOnly) return 101;
     const stored = Number(window.sessionStorage.getItem('knowledge-center.equipment-id'));
     return Number.isInteger(stored) && stored > 0 ? stored : null;
   });
@@ -97,12 +105,14 @@ export default function App() {
   const [focusRecognitionId, setFocusRecognitionId] = useState(null);
 
   const go = (k, recognitionId = null) => {
+    if (previewOnly) window.location.hash = k === 'know' ? 'knowledge-preview' : 'equipment-archives';
     setFocusRecognitionId(k === 'extract' ? recognitionId : null);
     setPage(k);
   };
 
   const setKnowledgeEquipmentId = (value) => {
     setKnowledgeEquipmentIdState(value);
+    if (previewOnly) return;
     if (value) window.sessionStorage.setItem('knowledge-center.equipment-id', String(value));
     else window.sessionStorage.removeItem('knowledge-center.equipment-id');
   };
@@ -200,7 +210,7 @@ export default function App() {
           openKeys={openModules}
           onOpenChange={setOpenModules}
           onClick={(e) => go(e.key)}
-          items={previewOnly ? MENU.filter(item => item.key === 'equipment-archives') : menuWithBadge}
+          items={previewOnly ? MENU.filter(item => ['equipment-archives', 'know'].includes(item.key)) : menuWithBadge}
           style={{ borderInlineEnd: 'none', maxHeight: 'calc(100vh - 76px)', overflowY: 'auto' }}
         />
       </Sider>
@@ -209,7 +219,7 @@ export default function App() {
         <Header className="top-header">
           <div>
             <span className="page-title">{title}</span>
-            <span className="page-sub">{subtitle}</span>
+              <span className="page-sub">{previewOnly && page === 'know' ? '按设备与事件核查缺陷、工单和检修报告' : subtitle}</span>
           </div>
           <div>
             {batchId && <Tag color="blue">当前批次 #{batchId}</Tag>}

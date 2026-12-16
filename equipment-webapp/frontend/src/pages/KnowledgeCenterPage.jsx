@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import KnowledgePreview from '../components/KnowledgePreview';
 import {
   Alert, Button, Card, Drawer, Empty, Form, Input, InputNumber, Modal,
   Popconfirm, Select, Space, Table, Tabs, Tag, Upload, message,
@@ -29,7 +30,20 @@ const statusTag = (value) => {
 };
 const errorText = (error) => error.response?.data?.message || error.message || '操作失败';
 
-export default function KnowledgeCenterPage({ agentOpen = true, equipmentId, onEquipmentChange }) {
+function EquipmentInput({ equipmentId, onEquipmentChange }) {
+  return <InputNumber className="knowledge-equipment-id" aria-label="设备 ID"
+    min={1} precision={0} value={equipmentId} onChange={onEquipmentChange}
+    placeholder="设备 ID" style={{ width: 150 }} />;
+}
+
+export default function KnowledgeCenterPage(props) {
+  if (import.meta.env.VITE_DMDA_R01 === 'true') {
+    return <KnowledgePreview {...props} equipmentInput={<EquipmentInput {...props} />} />;
+  }
+  return <KnowledgeWorkspace {...props} />;
+}
+
+function KnowledgeWorkspace({ agentOpen = true, equipmentId, onEquipmentChange }) {
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [documents, setDocuments] = useState([]);
@@ -358,15 +372,7 @@ export default function KnowledgeCenterPage({ agentOpen = true, equipmentId, onE
       />
       <Card style={{ marginBottom: 16 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: '100%' }}>
-          <InputNumber
-            className="knowledge-equipment-id"
-            min={1}
-            precision={0}
-            value={equipmentId}
-            onChange={onEquipmentChange}
-            placeholder="设备 ID"
-            style={{ width: 150 }}
-          />
+            <EquipmentInput equipmentId={equipmentId} onEquipmentChange={onEquipmentChange} />
           <Input
             className="knowledge-query-input"
             value={query}

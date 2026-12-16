@@ -28,6 +28,8 @@ export const searchArchives = (keyword, page, signal) =>
 export const fetchArchive = (id, signal) => api.get(`/archives/${id}`, { signal });
 export const fetchLedgerPreview = (id, signal) =>
   api.get(`/archives/${id}/ledger-preview`, { signal, timeout: 15000 });
+export const fetchKnowledgePreview = (equipmentId, eventId, signal) =>
+  api.get('/knowledge/extraction-preview', { params: { equipmentId, eventId }, signal, timeout: 15000 });
 export const saveArchiveReview = (id, submission) => api.post(`/archives/${id}/reviews`, submission);
 
 // ==================== 台账业务 ====================
