@@ -5,14 +5,14 @@ import { withPage, shotDir } from './helpers/edge.mjs';
 const pageUrl = process.env.APP_URL || 'http://127.0.0.1:5183/';
 const MENU_KEYS = [
   'pool', 'extract', 'master', 'verify', 'archive', 'stdlib', 'rules', 'logs',
-  'know', 'equipment-overview', 'analysis', 'review-tasks', 'flow', 'cockpit', 'work-orders',
+  'know', 'equipment-overview', 'equipment-archives', 'analysis', 'review-tasks', 'flow', 'cockpit', 'work-orders',
 ];
-const MODULE_LABELS = ['智能台账', '知识中心', '设备全景', '异常处置', '审核任务', '智能体工作台'];
+const MODULE_LABELS = ['智能台账', '知识中心', '设备全景', '设备档案', '异常处置', '审核任务', '智能体工作台'];
 const LEDGER_KEYS = new Set(['pool', 'extract', 'master', 'verify', 'archive', 'stdlib', 'rules', 'logs']);
 const PAGE_TITLES = {
   flow: '流程总览', cockpit: '总览驾驶舱', pool: '数据池', extract: '识别与抽取',
   master: '设备主数据', verify: '补齐与确认', archive: '入库与追溯', stdlib: '字段标准库',
-  rules: '规则库', know: '知识中心', logs: '运行日志', 'equipment-overview': '设备全景',
+  rules: '规则库', know: '知识中心', logs: '运行日志', 'equipment-overview': '设备全景', 'equipment-archives': '设备档案',
   analysis: '异常处置', 'review-tasks': '审核任务', 'work-orders': '工单控制',
 };
 const PAGE_MARKERS = {
@@ -27,6 +27,7 @@ const PAGE_MARKERS = {
   rules: `document.body.innerText.includes('当前模板')`,
   know: `!!document.querySelector('.knowledge-center')`,
   logs: `document.body.innerText.includes('批次运行轨迹')`,
+  'equipment-archives': `!!document.querySelector('.equipment-archives')`,
   'equipment-overview': `!!document.querySelector('.equipment-overview-id input')`,
   analysis: `!!document.querySelector('.analysis-page')`,
   'review-tasks': `!!document.querySelector('.review-tasks-page')`,
@@ -150,23 +151,23 @@ await withPage(async (page) => {
 
   await page.send('Page.navigate', { url: pageUrl });
   for (let i = 0; i < 40; i++) {
-    if (await evaluate(`document.querySelectorAll('.app-sider .ant-menu-item').length`) >= 15) break;
+    if (await evaluate(`document.querySelectorAll('.app-sider .ant-menu-item').length`) >= 16) break;
     await wait(250);
   }
   await wait(800);
 
-  // 1. 六个一级模块符合平台结构，15 个页面作为子页面完整保留。
-  assert.deepEqual(await topLevelLabels(), MODULE_LABELS, '侧栏应显示六个平台一级模块');
+  // 1. 七个一级模块符合平台结构，16 个页面作为子页面完整保留。
+  assert.deepEqual(await topLevelLabels(), MODULE_LABELS, '侧栏应显示七个平台一级模块');
   assert.equal(await evaluate(`document.querySelector('.logo-title').textContent`), '设备智能中枢');
   assert.equal(await evaluate(`document.querySelector('.logo-sub').textContent`), '设备完整性');
   const keys = await menuKeys();
-  assert.deepEqual(keys, MENU_KEYS, '两个子模块默认展开，15 个页面入口应全部可达');
+  assert.deepEqual(keys, MENU_KEYS, '两个子模块默认展开，16 个页面入口应全部可达');
   assert.ok(!keys.includes('upload'), '侧栏不应再有"资料上传"');
   assert.equal(keys.slice(0, 4).join(','), 'pool,extract,master,verify');
   assert.ok(keys.indexOf('pool') < keys.indexOf('extract'), '数据池应在识别与抽取上方');
   assert.equal(await evaluate(`document.body.innerText.includes('资料上传')`), false, '初始页面不应出现"资料上传"');
 
-  // 2. 折叠两个子模块，再按需展开并逐页打开全部 15 个真实页面。
+  // 2. 折叠两个子模块，再按需展开并逐页打开全部 16 个真实页面。
   await setModuleOpen('智能台账', false);
   await setModuleOpen('智能体工作台', false);
   const opened = [];
@@ -179,11 +180,11 @@ await withPage(async (page) => {
     assert.equal(await evaluate(`document.querySelector('.app-content').innerText.includes('页面渲染出错')`), false, `${key} 页面进入错误边界`);
     opened.push(key);
   }
-  assert.deepEqual(opened, MENU_KEYS, '折叠展开后仍必须进入全部 15 个页面');
+  assert.deepEqual(opened, MENU_KEYS, '折叠展开后仍必须进入全部 16 个页面');
 
   // 清除逐页浏览产生的批次上下文，再独立验证上传弹窗和数据池交互。
   await page.send('Page.navigate', { url: pageUrl });
-  await until(`document.querySelectorAll('.app-sider .ant-menu-item').length === 15`, '重新加载后菜单未就绪');
+  await until(`document.querySelectorAll('.app-sider .ant-menu-item').length === 16`, '重新加载后菜单未就绪');
   await wait(500);
 
   // 3. 新设备全景入口稳定，不触发任何写请求。
@@ -299,7 +300,7 @@ await withPage(async (page) => {
 
   assert.deepEqual(writes, [], '菜单回归不应产生任何写请求');
   assert.deepEqual(page.errors.filter(Boolean), [], '浏览器不应有未捕获异常');
-  console.log(`Frontend smoke passed: six platform modules collapse/expand correctly; ${opened.length} pages opened individually; brand updated to 设备智能中枢.`);
+  console.log(`Frontend smoke passed: seven platform modules collapse/expand correctly; ${opened.length} pages opened individually; brand updated to 设备智能中枢.`);
   console.log(`Pool passed: fuzzy search -> ${tplCode}, default newest, batch switching and all-batches merge (${ov.rowCount} rows).`);
   console.log('Screenshots:', shotDir);
 }, { url: 'about:blank', port: 9224 });

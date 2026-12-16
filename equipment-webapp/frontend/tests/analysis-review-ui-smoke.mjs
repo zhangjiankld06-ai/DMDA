@@ -279,7 +279,7 @@ await withPage(async (page) => {
   };
 
   await page.send('Page.navigate', { url: pageUrl });
-  await until(`document.querySelectorAll('.app-sider .ant-menu-item').length === 15`, '应保留既有菜单并包含异常处置、审核任务和工单控制');
+  await until(`document.querySelectorAll('.app-sider .ant-menu-item').length === 16`, '应保留既有菜单并包含异常处置、审核任务和工单控制');
 
   await openMenu('analysis');
   await until(`!!document.querySelector('.analysis-page')`, '异常处置页未加载');

@@ -22,6 +22,10 @@ platform:
     display-name: 本地设备专家
     roles: EXPERT
 
+# 档案镜像来源需与现有设备外部编码映射一致，留空时档案接口不查询数据库。
+archive:
+  source-system: ${ARCHIVE_SOURCE_SYSTEM:}
+
 integration:
   workorder:
     mode: ${WORK_ORDER_INTEGRATION_MODE:simulated}

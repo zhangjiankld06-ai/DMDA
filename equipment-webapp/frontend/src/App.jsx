@@ -20,6 +20,7 @@ import StdlibPage from './pages/StdlibPage';
 import RulesPage from './pages/RulesPage';
 import KnowPage from './pages/KnowPage';
 import EquipmentOverviewPage from './pages/EquipmentOverviewPage';
+import EquipmentArchivePage from './pages/EquipmentArchivePage';
 import AnalysisPage from './pages/AnalysisPage';
 import ReviewTasksPage from './pages/ReviewTasksPage';
 import WorkOrderPage from './pages/WorkOrderPage';
@@ -45,6 +46,7 @@ const MENU = [
   },
   { key: 'know', label: '知识中心', icon: <ReadOutlined /> },
   { key: 'equipment-overview', label: '设备全景', icon: <DeploymentUnitOutlined /> },
+  { key: 'equipment-archives', label: '设备档案', icon: <FileSearchOutlined /> },
   { key: 'analysis', label: '异常处置', icon: <WarningOutlined /> },
   { key: 'review-tasks', label: '审核任务', icon: <AuditOutlined /> },
   {
@@ -69,17 +71,19 @@ const TITLES = {
   know: ['知识中心', '文档登记、案例审核发布、已发布知识检索与原文引用'],
   logs: ['运行日志', '批次轨迹与入库留痕全量记录'],
   'equipment-overview': ['设备全景', '查看受限设备主对象与外部系统编码映射'],
+  'equipment-archives': ['设备档案', '查看设备资料、技术参数、维修履历与物料清单'],
   analysis: ['异常处置', '登记异常、核验证据与案例、生成带引用建议并完成人工处置'],
   'review-tasks': ['审核任务', '审核建议版本、管理平台内部草稿并记录执行反馈'],
   'work-orders': ['工单控制', '模拟适配器全流程验证；写入必须先暂存并由用户确认'],
 };
 
 export default function App() {
-  const [page, setPage] = useState('cockpit');
+  const openArchives = window.location.hash === '#equipment-archives';
+  const [page, setPage] = useState(openArchives ? 'equipment-archives' : 'cockpit');
   const [openModules, setOpenModules] = useState(['ledger', 'workbench']);
   const [batchId, setBatchId] = useState(null);
   const [currentTemplateCode, setCurrentTemplateCode] = useState(null);
-  const [agentOpen, setAgentOpen] = useState(true);
+  const [agentOpen, setAgentOpen] = useState(!openArchives);
   const [knowledgeEquipmentId, setKnowledgeEquipmentIdState] = useState(() => {
     const stored = Number(window.sessionStorage.getItem('knowledge-center.equipment-id'));
     return Number.isInteger(stored) && stored > 0 ? stored : null;
@@ -168,6 +172,7 @@ export default function App() {
       );
       case 'logs': return <LogsPage />;
       case 'equipment-overview': return <EquipmentOverviewPage />;
+      case 'equipment-archives': return <EquipmentArchivePage />;
       case 'analysis': return <AnalysisPage />;
       case 'review-tasks': return <ReviewTasksPage />;
       case 'work-orders': return <WorkOrderPage />;

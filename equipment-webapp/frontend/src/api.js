@@ -23,6 +23,11 @@ export function fetchEquipmentOverview(id) {
   return api.get(`/platform/equipment/${id}/overview`);
 }
 
+export const searchArchives = (keyword, page, signal) =>
+  api.get('/archives', { params: { keyword, page }, signal });
+export const fetchArchive = (id, signal) => api.get(`/archives/${id}`, { signal });
+export const saveArchiveReview = (id, submission) => api.post(`/archives/${id}/reviews`, submission);
+
 // ==================== 台账业务 ====================
 export function uploadLedger(file, templateCode, candidates, onProgress) {
   const fd = new FormData();
